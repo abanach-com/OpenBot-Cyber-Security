@@ -37,9 +37,13 @@ Read each file's reported status. A `candidate` has a rule, file, line, and prop
 
 ### Enable snapshot monitoring
 
-`Monitor one local service snapshot` is declared inactive on a 15-minute interval. Before activation, set the approved service label and one absolute path to a regular local snapshot file. Use a file dedicated to the service, with write access limited to the approved producer and read access for Iona. Exclude network paths and links, including links in parent directories.
+`Monitor one local service snapshot` imports inactive with a three-minute interval. Before enabling it manually, set the approved service label and one absolute path to a regular local snapshot file. Use a file dedicated to the service, with write access limited to the approved producer and read access for Iona. Exclude network paths and links, including links in parent directories. Confirm the operator can read Iona's OpenBot chat, where the routine reports.
 
-Confirm the interval against the producer's cadence and verify the designated recipient can read Iona's OpenBot chat, where the routine reports. The producer must supply a fresh snapshot at each check. A 15-minute poll of five-minute counters can miss events between checks. The routine reads the selected file once per run and requires a separate telemetry producer. The HEAD check remains manual. On a rehearsal, verify one alert or gap and then one recovery before relying on scheduled reports.
+The routine reads the latest saved snapshot once per run. A separate producer must publish fresh data in time for each read. For each counter, compare the `observed_at` timestamps of successive fresh, valid samples that include it. On-time observations three minutes apart give two minutes of overlap between five-minute windows. A gap longer than five minutes leaves time uncovered. Collector delays or missed runs can leave repeated or stale samples. A brief threshold breach can pass between observations even with overlap. Evaluate each window separately and never sum overlapping counts.
+
+The HEAD check remains manual. In a rehearsal, verify one alert or gap and one recovery before relying on scheduled reports.
+
+**Migrating from 1.0.0?** Manually edit the existing `Monitor one local service snapshot` routine, change its interval from 15 minutes to 3 minutes, and save it.
 
 ## Intake and assessment
 

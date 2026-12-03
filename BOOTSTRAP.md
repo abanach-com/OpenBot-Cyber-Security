@@ -24,10 +24,12 @@ memories when the setup interface supports them.
 
 Create or verify the manifest's shared channel and resolve members and lead
 against the installed agents. Use the Commander as lead. Preserve routines
-declared in the manifest and verify that "Monitor one local service snapshot"
-is present for Iona and inactive with its declared 15-minute interval. Keep
-it inactive during setup. If this setup interface cannot preserve its paused
-state, use the native ZIP import route and report the remaining step.
+declared in the manifest. For a new "Monitor one local service snapshot"
+routine for Iona, verify the three-minute interval and leave it inactive.
+If this setup interface cannot preserve its paused state, use the native ZIP
+import route and report the remaining step. For an existing 1.0.0 routine,
+report its interval and refer the operator to the manual migration in
+BOOTSTRAP.md.
 
 Read back the installed roster, skills, workspace charters, channel membership,
 and Iona's routine state. Verify imported/server_health.py in Iona's workspace
@@ -38,4 +40,6 @@ verification.
 
 For native ZIP setup, select Iona, Tamsin, Sable, Elin, the Commander, and the shared channel during import, or import the entire team. Verify both helper paths and the paused routine before the first assignment.
 
-Use the [first-run commands](README.md#first-service-and-source-checks) for an approved local snapshot, an optional manual health URL, and Tamsin's local source or configuration review. Before enabling the routine, set the service label and snapshot path, confirm the polling interval and the recipient's access to Iona's chat, and follow the [notification and retest workflow](docs/WORKFLOWS.md#notification-and-retest).
+Use the [first-run commands](README.md#first-service-and-source-checks) for an approved local snapshot, an optional manual health URL, and Tamsin's local source or configuration review. Set the service label and snapshot path, confirm the operator can read Iona's chat, and check the [producer cadence and monitoring limits](docs/WORKFLOWS.md#enable-snapshot-monitoring) before enabling the routine manually.
+
+**Migrating from 1.0.0?** Manually edit the existing `Monitor one local service snapshot` routine, change its interval from 15 minutes to 3 minutes, and save it.

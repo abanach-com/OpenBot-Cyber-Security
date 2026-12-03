@@ -37,7 +37,9 @@ python -I -B agents/appsec/files/source_review.py nginx.conf
 
 Iona reads one saved snapshot or sends one manual HTTP HEAD request to the supplied URL without following redirects. Tamsin reviews supported local Python and nginx files. Sable checks the application context, and Elin independently compares the baseline and corrected evidence. The [first-run workflow](docs/WORKFLOWS.md#first-service-and-source-checks) shows sample inputs, result meanings, and when to notify the operator.
 
-Iona's `Monitor one local service snapshot` routine is declared inactive with a 15-minute interval. Before enabling it, select a single local snapshot source and service label, align the interval with the producer, and confirm the recipient can receive reports in Iona's OpenBot chat. The routine checks snapshots only.
+Iona's `Monitor one local service snapshot` routine imports inactive with a three-minute interval. Set the approved service label and local snapshot path, confirm the operator can read Iona's OpenBot chat, then enable it manually. On-time observations three minutes apart give two minutes of overlap for the five-minute counters. Check the [monitoring limits](docs/WORKFLOWS.md#enable-snapshot-monitoring) before relying on alerts.
+
+**Migrating from 1.0.0?** Manually edit the existing `Monitor one local service snapshot` routine, change its interval from 15 minutes to 3 minutes, and save it.
 
 ## Team workflow
 

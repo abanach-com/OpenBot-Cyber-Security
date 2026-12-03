@@ -18,7 +18,8 @@ import unittest
 from unittest.mock import patch
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "agents/artifact-assurance/files/server_health.py"
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "agents/artifact-assurance/files/server_health.py"
 SPEC = importlib.util.spec_from_file_location("server_health", SCRIPT)
 health = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(health)
@@ -48,6 +49,44 @@ class SnapshotTests(unittest.TestCase):
     def assess(self, **fields):
         self.path.write_text(json.dumps({**SAMPLE, **fields}), encoding="utf-8")
         return health.snapshot(self.path, now=NOW)
+
+    def test_imported_routine_catches_http_burst_missed_at_legacy_interval(self):
+        manifest = json.loads((ROOT / "openbot-import.json").read_text(encoding="utf-8"))
+        iona = next(agent for agent in manifest["agents"] if agent["key"] == "artifact-assurance")
+        routine = next(item for item in iona["routines"] if item["name"] == "Monitor one local service snapshot")
+        self.assertIs(routine["active"], False)
+        self.assertIn("snapshot PATH --service LABEL", routine["instruction"])
+        schedule = routine["schedule"]
+        self.assertEqual((schedule["kind"], schedule["unit"]), ("interval", "minutes"))
+        interval = schedule["amount"] * 60
+        anchor = datetime.fromisoformat(schedule["anchorAt"].replace("Z", "+00:00"))
+        legacy_interval = 15 * 60
+        burst_seconds = range(60, 65)
+        metric = "http_5xx_count"
+
+        def replay(interval_seconds):
+            readings = []
+            with patch.object(health, "datetime", wraps=datetime) as clock:
+                for elapsed in range(0, legacy_interval + 1, interval_seconds):
+                    observed_at = anchor + timedelta(seconds=elapsed)
+                    count = sum(elapsed - health.COUNTER_WINDOW < event <= elapsed for event in burst_seconds)
+                    clock.now.return_value = observed_at
+                    self.path.write_text(json.dumps({
+                        **SAMPLE, "observed_at": observed_at.isoformat(), metric: count,
+                    }), encoding="utf-8")
+                    code, output = invoke("snapshot", str(self.path), "--service", SAMPLE["service"])
+                    report = json.loads(output)
+                    self.assertIn(metric, report["checked"])
+                    readings.append((elapsed, count, code, report["status"], report.get("alerts", [])))
+            return readings
+
+        self.assertEqual(replay(legacy_interval), [
+            (0, 0, 0, "healthy", []),
+            (legacy_interval, 0, 0, "healthy", []),
+        ])
+        self.assertIn((interval, 5, 1, "alert", [metric]), replay(interval),
+                      "The imported schedule missed the five-event HTTP burst")
+        self.assertEqual(interval, 3 * 60)
 
     def test_pinned_recovery_requires_same_service_newer_time_and_rechecked_metric(self):
         open_alerts = set()
