@@ -99,7 +99,10 @@ def osv(ecosystem, name, version, request=_request, max_pages=5):
                 raise ValueError("invalid OSV advisory")
             if row.get("withdrawn"):
                 continue
-            cves = sorted({alias for alias in aliases if isinstance(alias, str) and CVE.fullmatch(alias)})
+            cves = sorted({
+                identifier for identifier in (advisory_id, *aliases)
+                if isinstance(identifier, str) and CVE.fullmatch(identifier)
+            })
             advisories[advisory_id] = {"id": advisory_id, "cves": cves, "modified": row.get("modified")}
         token = document.get("next_page_token")
         if token is None:

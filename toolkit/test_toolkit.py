@@ -180,6 +180,35 @@ class KnowledgeTests(unittest.TestCase):
 
 
 class AdvisoryTests(unittest.TestCase):
+    def test_osv_collects_cves_from_primary_id_and_aliases(self):
+        first_page = {"vulns": [
+            {"id": "CVE-2000-9999"},
+            {"id": "DISTRO-CVE-2000-9999", "aliases": ["CVE-2000-123", "DISTRO-CVE-2000-9999"],
+             "related": ["CVE-2000-1111"], "upstream": ["CVE-2000-2222"]},
+        ], "next_page_token": "second"}
+        second_page = {"vulns": [
+            {"id": "GHSA-0000-0000-0000", "aliases": ["CVE-2000-3333"], "modified": "2026-01-01"},
+            {"id": "CVE-2001-2345", "aliases": ["CVE-2002-3456", "CVE-1999-1234", "CVE-2002-3456"]},
+            {"id": "CVE-2003-1234", "withdrawn": "2026-01-01"},
+        ]}
+        tokens = []
+
+        def fake_request(url, payload):
+            self.assertEqual(url, intel_feeds.OSV_URL)
+            token = payload.get("page_token")
+            tokens.append(token)
+            return {None: first_page, "second": second_page}[token]
+
+        result = intel_feeds.osv("PyPI", "sample", "1.0", request=fake_request)
+        self.assertEqual(tokens, [None, "second"])
+        self.assertEqual(result, [
+            {"id": "CVE-2000-9999", "cves": ["CVE-2000-9999"], "modified": None},
+            {"id": "CVE-2001-2345", "cves": ["CVE-1999-1234", "CVE-2001-2345", "CVE-2002-3456"],
+             "modified": None},
+            {"id": "DISTRO-CVE-2000-9999", "cves": [], "modified": None},
+            {"id": "GHSA-0000-0000-0000", "cves": ["CVE-2000-3333"], "modified": "2026-01-01"},
+        ])
+
     def test_fixed_source_requests_and_matches(self):
         def fake_request(url, payload):
             if url == intel_feeds.KEV_URL:
