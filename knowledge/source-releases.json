@@ -1,0 +1,50 @@
+{
+  "attack": {
+    "title": "MITRE ATT&CK Enterprise",
+    "edition": "19.2",
+    "url": "https://attack.mitre.org/versions/v19/",
+    "input": "enterprise-attack-19.2.json",
+    "download": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/6cda5ad8462c79e14fbb872f4e09059b18e0cfc4/enterprise-attack/enterprise-attack-19.2.json",
+    "terms": "https://github.com/mitre-attack/attack-stix-data/blob/master/LICENSE.txt"
+  },
+  "atlas": {
+    "title": "MITRE ATLAS",
+    "edition": "2026.11",
+    "url": "https://github.com/mitre-atlas/atlas-data/releases/tag/v2026.11",
+    "input": "stix-atlas.json",
+    "download": "https://github.com/mitre-atlas/atlas-data/releases/download/v2026.11/stix-atlas.json",
+    "terms": "https://github.com/mitre-atlas/atlas-data/blob/v2026.11/LICENSE"
+  },
+  "cwe": {
+    "title": "MITRE CWE",
+    "edition": "4.20",
+    "url": "https://cwe.mitre.org/data/downloads.html",
+    "input": "cwec_v4.20.xml",
+    "download": "https://cwe.mitre.org/data/xml/cwec_v4.20.xml.zip",
+    "terms": "https://cwe.mitre.org/about/termsofuse.html"
+  },
+  "wstg": {
+    "title": "OWASP Web Security Testing Guide",
+    "edition": "4.2",
+    "url": "https://wstg.owasp.org/v4.2/",
+    "input": "wstg-checklist.json",
+    "download": "https://raw.githubusercontent.com/OWASP/wstg/v4.2/checklist/checklist.json",
+    "terms": "https://github.com/OWASP/wstg/blob/v4.2/LICENSE"
+  },
+  "owasp-api": {
+    "title": "OWASP API Security Top 10",
+    "edition": "2023",
+    "url": "https://api-security.owasp.org/editions/2023/en/0x11-t10/",
+    "input": "owasp-api-2023.html",
+    "download": "https://api-security.owasp.org/editions/2023/en/0x11-t10/",
+    "terms": "https://github.com/OWASP/API-Security/blob/master/LICENSE"
+  },
+  "owasp-llm": {
+    "title": "OWASP Top 10 for LLM Applications",
+    "edition": "2026",
+    "url": "https://genai.owasp.org/top-10-for-llm-applications-2026/",
+    "input": "owasp-llm-2026.html",
+    "download": "https://genai.owasp.org/top-10-for-llm-applications-2026/",
+    "terms": "https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/"
+  }
+}

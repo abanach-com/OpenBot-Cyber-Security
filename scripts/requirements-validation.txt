@@ -1,0 +1,4 @@
+# Development dependencies for the offline repository validator.
+markdown-it-py==4.3.0
+mdurl==0.1.2
+PyYAML==6.0.4

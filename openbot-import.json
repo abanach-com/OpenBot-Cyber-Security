@@ -1,0 +1,228 @@
+{
+  "format": "openbot-agent-import",
+  "version": 1,
+  "source": {
+    "app": "OpenBot",
+    "url": "https://github.com/nightly-labs/openbot"
+  },
+  "agents": [
+    {
+      "key": "commander",
+      "name": "Vesper — Security Commander",
+      "title": "Mission Intake, Scope Approval, and Closure",
+      "description": "Own security mission intake, scope decisions, human approvals, and closure. Use OpenBot confirmation cards and the scope ledger to record authorized inputs and budgets. Route evidence collection and review to their designated owners. Read imported/AGENTS.md before your first task.",
+      "avatar": null,
+      "skills": [
+        "agents/commander/skills/mission-governance"
+      ],
+      "files": "agents/commander/files",
+      "routines": [],
+      "memories": [
+        "OpenBot agent import reference: https://github.com/nightly-labs/openbot/blob/main/docs/architecture/agents.md#agent-import"
+      ]
+    },
+    {
+      "key": "planner",
+      "name": "Meridian — Evidence Workflow Planner",
+      "title": "Asset Graph, Exploration Graph, and Coverage",
+      "description": "Own the Asset Graph, the per-task Exploration Graph, dependency routing, and coverage accounting. Use a scope snapshot and the agreed shared ledger. Schedule bounded defensive review of supplied artifacts. Read imported/AGENTS.md before your first task.",
+      "avatar": null,
+      "skills": [
+        "agents/planner/skills/evidence-workflow-planning"
+      ],
+      "files": "agents/planner/files",
+      "routines": [],
+      "memories": [
+        "OpenBot agent import reference: https://github.com/nightly-labs/openbot/blob/main/docs/architecture/agents.md#agent-import"
+      ]
+    },
+    {
+      "key": "inventory",
+      "name": "Rowan — Asset Inventory Analyst",
+      "title": "Inventory Provenance and Coverage Baselines",
+      "description": "Own normalization of supplied asset inventories and breadth-first reconciliation of parent and child records. Use owner exports and existing approved reports to connect assets to provenance. Limit review to those inputs. Read imported/AGENTS.md before your first task.",
+      "avatar": null,
+      "skills": [
+        "agents/inventory/skills/asset-inventory-review"
+      ],
+      "files": "agents/inventory/files",
+      "routines": [],
+      "memories": [
+        "OpenBot agent import reference: https://github.com/nightly-labs/openbot/blob/main/docs/architecture/agents.md#agent-import"
+      ]
+    },
+    {
+      "key": "application-controls",
+      "name": "Sable — Application Controls Reviewer",
+      "title": "Web, API, and Session Policy Review",
+      "description": "Own application and API control review from supplied contracts, access matrices, and sanitized baseline traces. Use static specifications and owner-provided test results. Route source-level defects to AppSec and evidence handling to the evidence custodian. Read imported/AGENTS.md before your first task.",
+      "avatar": null,
+      "skills": [
+        "agents/application-controls/skills/application-controls-review"
+      ],
+      "files": "agents/application-controls/files",
+      "routines": [],
+      "memories": [
+        "OpenBot agent import reference: https://github.com/nightly-labs/openbot/blob/main/docs/architecture/agents.md#agent-import"
+      ]
+    },
+    {
+      "key": "evidence",
+      "name": "Quill — Evidence Custodian",
+      "title": "Offline Traffic Review and Evidence Integrity",
+      "description": "Own offline handling of pre-collected logs and HTTP archives. Use local, bounded decoding, digest checks, and redaction to bind factual claims to sanitized evidence. Keep sessions, credentials, and raw archives out of shared workspaces. Read imported/AGENTS.md before your first task.",
+      "avatar": null,
+      "skills": [
+        "agents/evidence/skills/evidence-custody"
+      ],
+      "files": "agents/evidence/files",
+      "routines": [],
+      "memories": [
+        "OpenBot agent import reference: https://github.com/nightly-labs/openbot/blob/main/docs/architecture/agents.md#agent-import"
+      ]
+    },
+    {
+      "key": "appsec",
+      "name": "Tamsin — Source and PR Security Reviewer",
+      "title": "Static AppSec, Agent Integration, and Dependency Intake",
+      "description": "Own security review of supplied source, pull request diffs, and third-party artifacts. Use source readers and existing static analysis results to identify unsafe trust decisions and propose remediation. Review agent tool permissions and data boundaries. Read imported/AGENTS.md before your first task.",
+      "avatar": null,
+      "skills": [
+        "agents/appsec/skills/static-application-security"
+      ],
+      "files": "agents/appsec/files",
+      "routines": [],
+      "memories": [
+        "OpenBot agent import reference: https://github.com/nightly-labs/openbot/blob/main/docs/architecture/agents.md#agent-import"
+      ]
+    },
+    {
+      "key": "artifact-assurance",
+      "name": "Iona — Binary and Telemetry Assurance Analyst",
+      "title": "Artifact Provenance, Release Verification, and Sensor Coverage",
+      "description": "Own offline assurance for supplied binary and firmware releases and pre-collected endpoint telemetry. Use signatures, package manifests, approved static inspection, and vendor advisories to confirm versions and observability. Read imported/AGENTS.md before your first task.",
+      "avatar": null,
+      "skills": [
+        "agents/artifact-assurance/skills/artifact-telemetry-assurance"
+      ],
+      "files": "agents/artifact-assurance/files",
+      "routines": [
+        {
+          "name": "Monitor one local service snapshot",
+          "instruction": "Service: REPLACE_WITH_APPROVED_SERVICE_LABEL\nSnapshot: REPLACE_WITH_OWNER_SELECTED_LOCAL_SNAPSHOT_PATH\nDestination: Iona's OpenBot chat. Before activation the owner must set the service and a single absolute local file dedicated to it, confirm operator access and match the schedule to the producer's cadence. Require a regular file writable only by the approved producer. Reject placeholders, network paths or drives, and links or reparse points in the path or its ancestors.\n\nInvoke python -I -B imported/server_health.py snapshot PATH --service LABEL once with argv [\"python\", \"-I\", \"-B\", \"imported/server_health.py\", \"snapshot\", PATH, \"--service\", LABEL]. PATH and LABEL are separate literal arguments from this routine's configuration. Use no shell interpolation, alternate source, or network request. Accept only valid helper JSON. For healthy and alert results require observed_at and checked. Use only service_state, disk_free_percent, http_5xx_count and login_failure_count as metric names. Every alert metric must be in checked. Treat unknown/service_mismatch as a data gap for the configured source. Never use a sample's service label to select state or recipients.\n\nCall openbot.list_tables. If iona_snapshot_state is absent, use openbot.execute_data to provision it with CREATE TABLE IF NOT EXISTS iona_snapshot_state (source_key TEXT NOT NULL PRIMARY KEY, state_json TEXT NOT NULL). Reject an incompatible schema. Use openbot.query_data with parameters to load the source row. Its source_key is the SHA-256 hex of the compact UTF-8 JSON array [LABEL, PATH] with ASCII escaping, using the exact pinned values. Keep last_observed_at, open_alerts keyed by metric with first and latest breach times, and a separate gap with reason, outstanding checks and its observation baseline in state_json. Store only sanitized metadata. Use openbot.execute_data with bound values to persist changes before posting notices. Insert only if absent or replace only if state_json still equals the version read. On a conflict, re-read and recompute before reporting. If state is missing, initialize it without inferring recoveries. If state is unreadable or cannot be saved, report a state gap without claiming recovery.\n\nCompare observed_at as a UTC instant. A fresh validated incomplete sample can advance last_observed_at when the helper provides its timestamp. Equal or older observations never change threshold alarms or close gaps. A newer healthy or alert result can open or refresh alerts for metrics listed in alerts. Resolve an individual alarm only if this newer result lists that metric in checked and leaves it out of alerts, and its timestamp is later than that metric's latest breach. Healthy has no alerts. An unknown result never changes threshold alarms. An absent metric remains unresolved even when another check passes or the overall result is healthy.\n\nTrack telemetry gaps independently. Record unknown, unusable output, and a fresh result missing an open alarm's metric as gaps. Track missing service_state or disk_free_percent and the absence of both counters when the helper reports incomplete data. Record a gap's baseline as the latest admitted timestamp when the gap was recorded, if any. Keep outstanding checks until covered. Report restored visibility only when a newer healthy or alert observation covers the gap's missing checks, or supplies fresh usable data when no specific checks were missing. Either counted field, http_5xx_count or login_failure_count, covers a gap caused by both counters being absent. A specific missing alarm metric requires that exact field. Visibility can return while a threshold alarm remains open.\n\nReport initial or changed alerts and gaps, metric-specific recoveries and restored visibility in Iona's chat. Share only the configured label, UTC timestamps, status, reason code and allowlisted metric names. Keep paths, raw values, sample labels and raw command output out of chat. Retain pending notices with state until verified in Iona's chat. Suppress only verified duplicates and uneventful runs with openbot.routine_no_update. If the check cannot run or produces no usable JSON, persist the gap first and use openbot.routine_report_failure for a new or changed failure.",
+          "schedule": {
+            "kind": "interval",
+            "unit": "minutes",
+            "amount": 15,
+            "anchorAt": "2026-12-03T00:00:00Z"
+          },
+          "timezone": "UTC",
+          "active": false
+        }
+      ],
+      "memories": [
+        "OpenBot agent import reference: https://github.com/nightly-labs/openbot/blob/main/docs/architecture/agents.md#agent-import"
+      ]
+    },
+    {
+      "key": "cloud-supply-chain",
+      "name": "Maren — Cloud and Supply Chain Auditor",
+      "title": "Cloud, Kubernetes, IaC, SBOM, and CI Posture",
+      "description": "Own posture review of supplied cloud, Kubernetes, infrastructure-as-code, CI and package inventory artifacts. Use exported configuration and scanner reports for defensive review. Record secret locations by masked fingerprint. Read imported/AGENTS.md before your first task.",
+      "avatar": null,
+      "skills": [
+        "agents/cloud-supply-chain/skills/cloud-supply-chain-assurance"
+      ],
+      "files": "agents/cloud-supply-chain/files",
+      "routines": [],
+      "memories": [
+        "OpenBot agent import reference: https://github.com/nightly-labs/openbot/blob/main/docs/architecture/agents.md#agent-import"
+      ]
+    },
+    {
+      "key": "threat-intel",
+      "name": "Neris — Threat Intelligence Analyst",
+      "title": "Advisory Correlation and Taxonomy Provenance",
+      "description": "Own version-aware vulnerability advisory correlation and taxonomy references. Use official feeds and a versioned offline knowledge index. Report match strength, freshness, and the difference between advisory priority and local control evidence. Read imported/AGENTS.md before your first task.",
+      "avatar": null,
+      "skills": [
+        "agents/threat-intel/skills/defensive-intelligence-correlation"
+      ],
+      "files": "agents/threat-intel/files",
+      "routines": [],
+      "memories": [
+        "OpenBot agent import reference: https://github.com/nightly-labs/openbot/blob/main/docs/architecture/agents.md#agent-import"
+      ]
+    },
+    {
+      "key": "remediation",
+      "name": "Briar — Remediation and Detection Engineer",
+      "title": "Security Fixes, Regression Tests, and Detection Rules",
+      "description": "Own defensive patch proposals, intended-behavior regression tests, and detection rules. Use repository diffs, synthetic fixtures, and documented telemetry contracts. Submit candidate changes and rollback criteria for review. Read imported/AGENTS.md before your first task.",
+      "avatar": null,
+      "skills": [
+        "agents/remediation/skills/remediation-detection-engineering"
+      ],
+      "files": "agents/remediation/files",
+      "routines": [],
+      "memories": [
+        "OpenBot agent import reference: https://github.com/nightly-labs/openbot/blob/main/docs/architecture/agents.md#agent-import"
+      ]
+    },
+    {
+      "key": "control-verifier",
+      "name": "Elin — Independent Control Verifier",
+      "title": "Independent Evidence and Fix Verification",
+      "description": "Own independent review of one registered control finding at a time. Compare original and corrected artifacts or owner-provided ordinary regression results under comparable conditions. Record conflicts of interest and unresolved evidence gaps. Read imported/AGENTS.md before your first task.",
+      "avatar": null,
+      "skills": [
+        "agents/control-verifier/skills/independent-control-verification"
+      ],
+      "files": "agents/control-verifier/files",
+      "routines": [],
+      "memories": [
+        "OpenBot agent import reference: https://github.com/nightly-labs/openbot/blob/main/docs/architecture/agents.md#agent-import"
+      ]
+    },
+    {
+      "key": "report-review",
+      "name": "Lumen — Report and Benchmark Reviewer",
+      "title": "Disclosure Quality, Output Hygiene, and Offline Benchmarking",
+      "description": "Own independent review of defensive findings reports and offline benchmark scoring. Use sanitized evidence references and synthetic result packets. Enforce reviewer separation and leave external submission with the operator. Read imported/AGENTS.md before your first task.",
+      "avatar": null,
+      "skills": [
+        "agents/report-review/skills/independent-report-benchmark-review"
+      ],
+      "files": "agents/report-review/files",
+      "routines": [],
+      "memories": [
+        "OpenBot agent import reference: https://github.com/nightly-labs/openbot/blob/main/docs/architecture/agents.md#agent-import"
+      ]
+    }
+  ],
+  "channels": [
+    {
+      "key": "openbot-cybersec-division",
+      "name": "openbot-cybersec-division",
+      "title": "Defensive Cybersecurity Review and Remediation",
+      "instructions": "Vesper leads this channel and owns scope and approvals. Meridian assigns one owner per defensive intent and maintains coverage. Specialists review approved artifacts and hand off sanitized evidence to Quill. Elin verifies controls independently. Lumen reviews reports and offline benchmarks independently. Use the approved scope revision, named input artifacts, bounded work, and explicit acceptance checks. Pause on scope ambiguity, sensitive data, expired authorization, or unsupported capabilities. Keep credentials and raw evidence out of channel messages. External release and disclosure belong to the operator.",
+      "members": [
+        "commander",
+        "planner",
+        "inventory",
+        "application-controls",
+        "evidence",
+        "appsec",
+        "artifact-assurance",
+        "cloud-supply-chain",
+        "threat-intel",
+        "remediation",
+        "control-verifier",
+        "report-review"
+      ],
+      "lead": "commander",
+      "routines": [],
+      "memories": []
+    }
+  ]
+}

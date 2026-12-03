@@ -1,0 +1,54 @@
+name: Validate OpenBot import
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-openbot-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python: ['3.10', '3.12']
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install validation dependencies
+        run: |
+          python -m pip install --only-binary=:all: -r scripts/requirements-validation.txt
+      - name: Run unit tests
+        run: |
+          python -m unittest discover -s scripts -p 'test*.py'
+          python -m unittest discover -s toolkit -p 'test*.py'
+          python -m unittest discover -s knowledge -p 'test*.py'
+      - name: Validate source tree
+        run: python scripts/validate_team.py
+      - name: Build import package
+        run: python scripts/build_openbot_zip.py
+      - name: Validate import package
+        run: python scripts/validate_team.py --archive dist/openbot-cyber-security.zip
+      - name: Upload verified import package
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.python == '3.12'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: openbot-cyber-security-import
+          path: dist/openbot-cyber-security.zip
+          if-no-files-found: error

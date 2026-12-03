@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "source": "attack",
+      "identifier": "T1078",
+      "title": "Account-use monitoring",
+      "url": "https://attack.mitre.org/techniques/T1078/"
+    },
+    {
+      "source": "attack",
+      "identifier": "T1685",
+      "title": "Security-tool integrity monitoring",
+      "url": "https://attack.mitre.org/techniques/T1685/"
+    },
+    {
+      "source": "attack",
+      "identifier": "T1685.001",
+      "title": "Windows event logging health",
+      "url": "https://attack.mitre.org/techniques/T1685/001/"
+    },
+    {
+      "source": "atlas",
+      "identifier": "AML.T0044",
+      "title": "Model access governance",
+      "url": "https://atlas.mitre.org/techniques/AML.T0044"
+    },
+    {
+      "source": "atlas",
+      "identifier": "AML.T0051",
+      "title": "LLM instruction and data boundaries",
+      "url": "https://atlas.mitre.org/techniques/AML.T0051"
+    },
+    {
+      "source": "cwe",
+      "identifier": "CWE-79",
+      "title": "Browser output encoding",
+      "url": "https://cwe.mitre.org/data/definitions/79.html"
+    },
+    {
+      "source": "cwe",
+      "identifier": "CWE-89",
+      "title": "Database query parameterization",
+      "url": "https://cwe.mitre.org/data/definitions/89.html"
+    },
+    {
+      "source": "cwe",
+      "identifier": "CWE-862",
+      "title": "Missing access decision",
+      "url": "https://cwe.mitre.org/data/definitions/862.html"
+    },
+    {
+      "source": "cwe",
+      "identifier": "CWE-918",
+      "title": "Outbound destination policy",
+      "url": "https://cwe.mitre.org/data/definitions/918.html"
+    },
+    {
+      "source": "wstg",
+      "identifier": "WSTG-ATHZ-02",
+      "title": "Authorization consistency review",
+      "url": "https://wstg.owasp.org/v4.2/4-Web_Application_Security_Testing/05-Authorization_Testing/02-Testing_for_Bypassing_Authorization_Schema/"
+    },
+    {
+      "source": "wstg",
+      "identifier": "WSTG-ATHZ-03",
+      "title": "Privilege boundary review",
+      "url": "https://wstg.owasp.org/v4.2/4-Web_Application_Security_Testing/05-Authorization_Testing/03-Testing_for_Privilege_Escalation/"
+    },
+    {
+      "source": "owasp-api",
+      "identifier": "API1:2023",
+      "title": "API object policy",
+      "url": "https://api-security.owasp.org/editions/2023/en/0xa1-broken-object-level-authorization/"
+    },
+    {
+      "source": "owasp-api",
+      "identifier": "API3:2023",
+      "title": "API field policy",
+      "url": "https://api-security.owasp.org/editions/2023/en/0xa3-broken-object-property-level-authorization/"
+    },
+    {
+      "source": "owasp-api",
+      "identifier": "API5:2023",
+      "title": "API operation policy",
+      "url": "https://api-security.owasp.org/editions/2023/en/0xa5-broken-function-level-authorization/"
+    },
+    {
+      "source": "owasp-api",
+      "identifier": "API8:2023",
+      "title": "API configuration assurance",
+      "url": "https://api-security.owasp.org/editions/2023/en/0xa8-security-misconfiguration/"
+    },
+    {
+      "source": "owasp-llm",
+      "identifier": "LLM01:2026",
+      "title": "Model input trust",
+      "url": "https://genai.owasp.org/llm2026/llm012026-prompt-injection/"
+    },
+    {
+      "source": "owasp-llm",
+      "identifier": "LLM02:2026",
+      "title": "Model data disclosure controls",
+      "url": "https://genai.owasp.org/llm2026/llm022026-sensitive-information-disclosure/"
+    },
+    {
+      "source": "owasp-llm",
+      "identifier": "LLM03:2026",
+      "title": "Agent authority limits",
+      "url": "https://genai.owasp.org/llm2026/llm032026-excessive-agency/"
+    }
+  ],
+  "notes": {
+    "attack": {
+      "T1078": "Check that ordinary identity telemetry can be linked to the account, environment, and policy decision.",
+      "T1685": "Review approved security tool configuration changes and coverage for unexpected sensor state.",
+      "T1685.001": "Compare expected event sources with forwarding and collection continuity."
+    },
+    "atlas": {
+      "AML.T0044": "Verify which identities can read model artifacts and whether that access has an owner.",
+      "AML.T0051": "Check that retrieved and tool-produced text cannot grant tool authority or expose protected data."
+    },
+    "cwe": {
+      "CWE-79": "Check that untrusted values are encoded or safely bound for the actual rendering context.",
+      "CWE-89": "Review whether data values reach query execution as bound parameters.",
+      "CWE-862": "Look for an authoritative permission check before the operation or disclosure.",
+      "CWE-918": "Verify that outbound requests are bound to approved destinations."
+    },
+    "wstg": {
+      "WSTG-ATHZ-02": "Trace enforcement across the documented boundary, using supplied regression evidence for observed outcomes.",
+      "WSTG-ATHZ-03": "Check which roles may change privilege and whether ordinary control tests assert the expected denial."
+    },
+    "owasp-api": {
+      "API1:2023": "Require an access decision for the actual resource and tenant before reading or writing it.",
+      "API3:2023": "Review permitted input properties and sensitive output fields separately.",
+      "API5:2023": "Link privileged operations to the required role or permission at their enforcement point.",
+      "API8:2023": "Confirm applicable defaults and deployment settings against the configuration evidence."
+    },
+    "owasp-llm": {
+      "LLM01:2026": "Keep authority decisions outside text supplied by users, retrieval, and tools.",
+      "LLM02:2026": "Verify the access and retention rules for information that can reach model context and output.",
+      "LLM03:2026": "Apply least privilege to tool scope and require independent authorization for sensitive actions."
+    }
+  }
+}

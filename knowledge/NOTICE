@@ -1,0 +1,7 @@
+# Taxonomy attribution
+
+This directory indexes public identifiers from MITRE ATT&CK Enterprise, MITRE ATLAS, MITRE Common Weakness Enumeration (CWE), the OWASP Web Security Testing Guide, the OWASP API Security Top 10, and the OWASP Top 10 for LLM Applications.
+
+The checked-in catalog contains identifiers, source links, and project-authored defensive labels and notes. It does not redistribute the upstream datasets, examples, or testing instructions. The original project material is available under the repository license.
+
+The pinned source editions, acquisition locations, and applicable upstream terms are in [source-releases.json](source-releases.json) and [licenses/README.md](licenses/README.md). Preserve upstream attribution and applicable license terms when redistributing material from those sources.
