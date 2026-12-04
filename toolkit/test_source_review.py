@@ -71,6 +71,42 @@ CSRF_COOKIE_SECURE: bool = False
                 self.assertEqual(match["rule"], "WEB-COOKIE-FLAG-DISABLED")
                 self.assertIn(f"{key} to True", match["remediation"])
 
+    def test_flask_cookie_flags_in_literal_mappings(self):
+        for method in ("update", "from_mapping"):
+            with self.subTest(method=method):
+                path = self.sample("app.py", f"""raise RuntimeError('review must stay offline')
+app.config.{method}({{
+    'SESSION_COOKIE_HTTPONLY': False,
+    'SESSION_COOKIE_SECURE': True,
+    'DEBUG': False,
+}})
+other.{method}({{'SESSION_COOKIE_SECURE': False}})
+""")
+                report = source_review.review(path)
+                self.assertTrue(report["complete"])
+                result = report["files"][0]
+                self.assertEqual(result["status"], "candidate")
+                self.assertEqual([(f["rule"], f["line"]) for f in result["findings"]],
+                                 [("WEB-COOKIE-FLAG-DISABLED", 3)])
+                self.assertIn("SESSION_COOKIE_HTTPONLY", result["findings"][0]["remediation"])
+
+    def test_flask_mapping_overrides_and_unknown_values(self):
+        path = self.sample("app.py", """config.update({'SESSION_COOKIE_SECURE': False}, SESSION_COOKIE_SECURE=True)
+config.update({'SESSION_COOKIE_SECURE': False, 'SESSION_COOKIE_SECURE': True})
+config.from_mapping({'SESSION_COOKIE_SECURE': False, **overrides})
+config.update({'SESSION_COOKIE_SECURE': False, computed_key: True})
+config.update({'SESSION_COOKIE_SECURE': False}, **overrides)
+config.update({'SESSION_COOKIE_SECURE': False}, SESSION_COOKIE_SECURE=setting)
+config.from_mapping({**defaults, 'SESSION_COOKIE_SECURE': False})
+config.update({'SESSION_COOKIE_SECURE': True}, **{'SESSION_COOKIE_SECURE': False})
+config.update(SESSION_COOKIE_SECURE=False, **other_settings)
+config.update(**{'SESSION_COOKIE_SECURE': False}, **other_settings)
+config.from_mapping({'SESSION_COOKIE_SECURE': False, **{'SESSION_COOKIE_SECURE': True}})
+""")
+        report = source_review.review(path)
+        self.assertTrue(report["complete"])
+        self.assertEqual([f["line"] for f in report["files"][0]["findings"]], [7, 8, 9, 10])
+
     def test_nginx_nested_directive_comments_quotes_and_map(self):
         path = self.sample("site.conf", """map $arg_mode $listing {
     autoindex on;

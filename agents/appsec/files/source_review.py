@@ -61,6 +61,39 @@ def cookie_setting(node):
     return None
 
 
+def cookie_mapping(mapping):
+    """Map possible cookie keys to value nodes, using None for unknown entries."""
+    if not isinstance(mapping, ast.Dict):
+        return dict.fromkeys(COOKIE_FLAGS)
+    settings = {}
+    for key, value in zip(mapping.keys, mapping.values):
+        if key is None:  # **mapping
+            settings.update(cookie_mapping(value))
+        elif not isinstance(key, ast.Constant):
+            # A computed key may override any earlier flag.
+            settings.update(dict.fromkeys(COOKIE_FLAGS))
+        elif isinstance(key.value, str) and key.value in COOKIE_FLAGS:
+            settings[key.value] = value
+    return settings
+
+
+def config_call_settings(call):
+    positional = cookie_mapping(call.args[0]) if len(call.args) == 1 else {}
+    keywords = {}
+    for keyword in call.keywords:
+        if keyword.arg is None:
+            for key, value in cookie_mapping(keyword.value).items():
+                positional.pop(key, None)
+                # In a valid call, separate keyword arguments cannot overwrite
+                # each other. A known keyword survives other unknown mappings.
+                if value is not None:
+                    keywords[key] = value
+        elif keyword.arg in COOKIE_FLAGS:
+            keywords[keyword.arg] = keyword.value
+    positional.update(keywords)
+    return positional.items()
+
+
 def python_findings(source):
     tree = ast.parse(source)
     imports = {}
@@ -94,7 +127,7 @@ def python_findings(source):
             if name in {"config.update", "config.from_mapping"} or name.endswith(
                 (".config.update", ".config.from_mapping")
             ):
-                settings = [(keyword.arg, keyword.value) for keyword in node.keywords]
+                settings = config_call_settings(node)
         elif isinstance(node, ast.Assign):
             settings = [(cookie_setting(target), node.value) for target in node.targets]
         elif isinstance(node, ast.AnnAssign):
