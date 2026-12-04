@@ -10,7 +10,7 @@ import unittest
 import zlib
 from io import BytesIO, StringIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from toolkit import (
     benchmark_harness, code_preaudit, dual_graph, evidence_verifier,
@@ -182,6 +182,69 @@ class KnowledgeTests(unittest.TestCase):
 
 
 class AdvisoryTests(unittest.TestCase):
+    def _run_cli_with_http_responses(self, arguments, *responses):
+        replies = iter(responses)
+
+        def connect(connection):
+            connection.sock = Mock()
+            connection.sock.makefile.return_value = BytesIO(next(replies))
+
+        with (
+            patch("urllib.request.getproxies", return_value={}),
+            patch("http.client.HTTPSConnection.connect", autospec=True, side_effect=connect) as connect_https,
+            patch("sys.argv", ["intel_feeds", *arguments]),
+            patch("sys.stdout", new_callable=StringIO) as stdout,
+            patch("sys.stderr", new_callable=StringIO) as stderr,
+        ):
+            status = intel_feeds.run(intel_feeds.main)
+
+        self.assertEqual(connect_https.call_count, len(responses))
+        return status, stdout.getvalue(), stderr.getvalue()
+
+    @staticmethod
+    def _http_ok(body):
+        return f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\n\r\n".encode("ascii") + body
+
+    def test_osv_cli_accepts_complete_http_responses(self):
+        responses = {
+            "content length": self._http_ok(b"{}"),
+            "connection close": b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{}",
+            "chunked": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n{\r\n1\r\n}\r\n0\r\n\r\n",
+        }
+        with patch.object(intel_feeds, "MAX_RESPONSE", 2):
+            for framing, response in responses.items():
+                with self.subTest(framing=framing):
+                    result = self._run_cli_with_http_responses(("osv", "PyPI", "sample", "1.0"), response)
+                    self.assertEqual(result, (0, "[]\n", ""))
+
+    def test_osv_cli_rejects_incomplete_http_responses(self):
+        arguments = ("osv", "PyPI", "sample", "1.0")
+        first_page = self._http_ok(b'{"vulns":[{"id":"SAMPLE-1"}],"next_page_token":"next"}')
+        responses = {
+            "short body": b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n{}",
+            "partial content": (
+                b"HTTP/1.1 206 Partial Content\r\nContent-Length: 2\r\nContent-Range: bytes 0-1/20\r\n\r\n{}"
+            ),
+            "missing final chunk": b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n",
+        }
+        for framing, response in responses.items():
+            for preceding_pages in ((), (first_page,)):
+                with self.subTest(framing=framing, page=len(preceding_pages) + 1):
+                    result = self._run_cli_with_http_responses(arguments, *preceding_pages, response)
+                    self.assertEqual(result, (2, "", "Input or operation failed (ValueError).\n"))
+
+    def test_osv_cli_preserves_body_limit_and_redirect_policy(self):
+        arguments = ("osv", "PyPI", "sample", "1.0")
+        with patch.object(intel_feeds, "MAX_RESPONSE", 2):
+            result = self._run_cli_with_http_responses(arguments, self._http_ok(b"{ }"))
+        self.assertEqual(result, (2, "", "Input or operation failed (ValueError).\n"))
+
+        redirect = (
+            b"HTTP/1.1 302 Found\r\nLocation: https://advisory.example/result\r\nContent-Length: 0\r\n\r\n"
+        )
+        result = self._run_cli_with_http_responses(arguments, redirect)
+        self.assertEqual(result, (2, "", "Input or operation failed (HTTPError).\n"))
+
     def test_osv_collects_cves_from_primary_id_and_aliases(self):
         first_page = {"vulns": [
             {"id": "CVE-2000-9999"},
@@ -265,18 +328,9 @@ class AdvisoryTests(unittest.TestCase):
         document = {"status": "OK", "data": [{
             "cve": identifier, "epss": 10 ** 400, "percentile": "0.75", "date": "2099-01-01",
         }]}
-        with (
-            patch.object(intel_feeds, "build_opener") as build_opener,
-            patch("sys.argv", ["intel_feeds", "epss", identifier]),
-            patch("sys.stdout", new_callable=StringIO) as stdout,
-            patch("sys.stderr", new_callable=StringIO) as stderr,
-        ):
-            build_opener.return_value.open.return_value = BytesIO(json.dumps(document).encode())
-            status = intel_feeds.run(intel_feeds.main)
-
-        self.assertEqual(status, 2)
-        self.assertEqual(stdout.getvalue(), "")
-        self.assertEqual(stderr.getvalue(), "Input or operation failed (ValueError).\n")
+        response = self._http_ok(json.dumps(document).encode())
+        result = self._run_cli_with_http_responses(("epss", identifier), response)
+        self.assertEqual(result, (2, "", "Input or operation failed (ValueError).\n"))
 
     def test_fixed_source_requests_and_matches(self):
         def fake_request(url, payload):

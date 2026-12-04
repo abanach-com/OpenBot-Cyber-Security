@@ -4,6 +4,8 @@
 import argparse
 import json
 import re
+from http import HTTPStatus
+from http.client import IncompleteRead
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -28,9 +30,18 @@ def _request(url, payload):
         headers["Content-Type"] = "application/json"
     request = Request(url, data=data, headers=headers)
     with build_opener(_NoRedirect()).open(request, timeout=15) as response:
-        body = response.read(MAX_RESPONSE + 1)
+        if response.status == HTTPStatus.PARTIAL_CONTENT:
+            raise ValueError("incomplete advisory response")
+        # A bounded read may return early at EOF without raising IncompleteRead.
+        expected_length = response.length
+        try:
+            body = response.read(MAX_RESPONSE + 1)
+        except IncompleteRead as error:
+            raise ValueError("incomplete advisory response") from error
     if len(body) > MAX_RESPONSE:
         raise ValueError("advisory response exceeds the size limit")
+    if expected_length is not None and len(body) != expected_length:
+        raise ValueError("incomplete advisory response")
     document = decode_json(body)
     if not isinstance(document, dict):
         raise ValueError("unexpected advisory response")
