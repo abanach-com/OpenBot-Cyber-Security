@@ -209,10 +209,27 @@ class AdvisoryTests(unittest.TestCase):
             {"id": "GHSA-0000-0000-0000", "cves": ["CVE-2000-3333"], "modified": "2026-01-01"},
         ])
 
+    def test_kev_validates_catalog_count_before_lookup(self):
+        catalog = {"dateReleased": "2099-01-02T00:00:00.000Z", "vulnerabilities": [
+            {"cveID": "CVE-2099-0001", "dateAdded": "2099-01-01"}
+        ]}
+        invalid_counts = [{}, {"count": None}, {"count": "1"}, {"count": 1.0},
+                          {"count": True}, {"count": -1}, {"count": 0}, {"count": 2}]
+        for count_field in invalid_counts:
+            document = {**catalog, **count_field}
+            for identifier in ("CVE-2099-0001", "CVE-2099-0002"):
+                with self.subTest(count_field=count_field, identifier=identifier):
+                    with self.assertRaisesRegex(ValueError, "KEV catalog count"):
+                        intel_feeds.kev(identifier, request=lambda *_: document)
+
+        empty_catalog = {**catalog, "count": 0, "vulnerabilities": []}
+        with self.assertRaisesRegex(ValueError, "KEV catalog metadata is missing"):
+            intel_feeds.kev("CVE-2099-0001", request=lambda *_: empty_catalog)
+
     def test_fixed_source_requests_and_matches(self):
         def fake_request(url, payload):
             if url == intel_feeds.KEV_URL:
-                return {"dateReleased": "2026-01-01", "vulnerabilities": [
+                return {"dateReleased": "2026-01-01", "count": 1, "vulnerabilities": [
                     {"cveID": "CVE-2000-9999", "dateAdded": "2026-01-01"}
                 ]}
             if url == intel_feeds.EPSS_URL + "?cve=CVE-2000-9999":
@@ -223,7 +240,12 @@ class AdvisoryTests(unittest.TestCase):
             self.assertEqual(payload["package"], {"name": "sample", "ecosystem": "PyPI"})
             return {"vulns": [{"id": "GHSA-0000-0000-0000", "aliases": ["CVE-2000-9999"]}]}
 
-        self.assertTrue(intel_feeds.kev("cve-2000-9999", request=fake_request)["listed"])
+        self.assertEqual(intel_feeds.kev("cve-2000-9999", request=fake_request), {
+            "cve": "CVE-2000-9999", "listed": True, "catalog_date": "2026-01-01", "date_added": "2026-01-01",
+        })
+        self.assertEqual(intel_feeds.kev("CVE-2000-9998", request=fake_request), {
+            "cve": "CVE-2000-9998", "listed": False, "catalog_date": "2026-01-01", "date_added": None,
+        })
         self.assertEqual(intel_feeds.epss("CVE-2000-9999", request=fake_request)["epss"], 0.1)
         self.assertEqual(intel_feeds.osv("PyPI", "sample", "1.0", request=fake_request)[0]["id"],
                          "GHSA-0000-0000-0000")

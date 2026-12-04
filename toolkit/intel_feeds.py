@@ -58,6 +58,9 @@ def kev(identifier, request=_request):
     rows = _rows(document, "vulnerabilities")
     if not isinstance(document.get("dateReleased"), str) or not rows:
         raise ValueError("KEV catalog metadata is missing")
+    count = document.get("count")
+    if type(count) is not int or count != len(rows):
+        raise ValueError("KEV catalog count is invalid or does not match the record list")
     match = next((row for row in rows if row["cveID"] == identifier), None)
     return {"cve": identifier, "listed": match is not None, "catalog_date": document["dateReleased"],
             "date_added": match["dateAdded"] if match is not None else None}
