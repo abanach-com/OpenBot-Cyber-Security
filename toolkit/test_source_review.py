@@ -91,6 +91,19 @@ server {
             "remediation": "Set autoindex off in the applicable context and verify the effective configuration.",
         }])
 
+    def test_nginx_autoindex_accepts_case_insensitive_flags(self):
+        for flag, status in (("ON", "candidate"), ("'oN'", "candidate"),
+                             ("OFF", "clean"), ('"oFf"', "clean")):
+            with self.subTest(flag=flag):
+                path = self.sample("site.conf", f"server {{\n    autoindex {flag};\n}}\n")
+                report = source_review.review(path)
+                self.assertTrue(report["complete"])
+                result = report["files"][0]
+                self.assertEqual(result["status"], status)
+                findings = [(item["rule"], item["line"]) for item in result["findings"]]
+                expected = [("NGINX-AUTOINDEX-ENABLED", 2)] if status == "candidate" else []
+                self.assertEqual(findings, expected)
+
     def test_clean_examples_do_not_follow_includes(self):
         self.sample("safe.py", """import requests
 import ssl

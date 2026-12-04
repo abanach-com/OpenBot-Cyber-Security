@@ -144,7 +144,7 @@ def nginx_findings(source, named_nginx):
         if not blocks or blocks[-1] not in NGINX_DATA_BLOCKS:
             recognized |= name in NGINX_MARKERS
             if name == "autoindex":
-                args = [value for value, _ in directive[1:]]
+                args = [value.lower() for value, _ in directive[1:]]
                 if token != ";" or args not in (["on"], ["off"]):
                     raise ValueError("invalid nginx autoindex directive")
                 if args == ["on"]:
