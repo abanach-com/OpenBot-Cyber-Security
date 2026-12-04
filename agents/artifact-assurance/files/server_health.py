@@ -249,6 +249,9 @@ def endpoint(url: str, *, timeout: float = DEFAULT_TIMEOUT) -> dict:
         suffix = target.netloc.partition("]")[2]
         if suffix and not suffix.startswith(":"):
             return _result("unknown", "invalid_url")
+    if port is None:
+        # urlsplit removes IPv6 brackets. Give http.client the port separately.
+        port = http.client.HTTPS_PORT if target.scheme == "https" else http.client.HTTP_PORT
 
     request_path = target.path or "/"
     if "?" in url:

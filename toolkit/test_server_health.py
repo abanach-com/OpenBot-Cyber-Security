@@ -368,6 +368,17 @@ class EndpointTests(unittest.TestCase):
                 for marker in ("127.0.0.1", path, "fixture-", "redirect-target"):
                     self.assertNotIn(marker, output)
 
+    def test_ipv6_endpoint_keeps_address_with_default_and_explicit_ports(self):
+        for url, port in (
+            ("http://[::1]/health", 80), ("https://[::1]/health", 443),
+            ("http://[::1]:8080/health", 8080), ("https://[::1]:8443/health", 8443),
+        ):
+            with self.subTest(url=url), patch("socket.create_connection", side_effect=TimeoutError) as dial:
+                result = health.endpoint(url)
+                self.assertEqual(result, {"status": "unknown", "reason": "timeout"})
+                dial.assert_called_once()
+                self.assertEqual(dial.call_args.args[0], ("::1", port))
+
     def test_invalid_url_and_timeout_do_not_connect(self):
         for url in (
             "ftp://127.0.0.1/", "http://", "http://[::1", "http://[::1]fixture/",
