@@ -3,7 +3,6 @@
 
 import argparse
 import json
-import math
 import re
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -66,6 +65,14 @@ def kev(identifier, request=_request):
             "date_added": match["dateAdded"] if match is not None else None}
 
 
+def _epss_probability(value):
+    if isinstance(value, str):
+        value = float(value)
+    if type(value) not in (int, float) or not 0 <= value <= 1:
+        raise ValueError("EPSS values must be finite probabilities")
+    return float(value)
+
+
 def epss(identifier, request=_request):
     identifier = _cve(identifier)
     document = request(EPSS_URL + "?" + urlencode({"cve": identifier}), None)
@@ -77,9 +84,8 @@ def epss(identifier, request=_request):
     if len(rows) != 1 or rows[0].get("cve") != identifier:
         raise ValueError("unexpected EPSS records")
     row = rows[0]
-    score, percentile = float(row["epss"]), float(row["percentile"])
-    if not all(math.isfinite(value) and 0 <= value <= 1 for value in (score, percentile)):
-        raise ValueError("EPSS values must be finite probabilities")
+    score = _epss_probability(row["epss"])
+    percentile = _epss_probability(row["percentile"])
     return {"cve": identifier, "epss": score, "percentile": percentile, "date": row["date"]}
 
 

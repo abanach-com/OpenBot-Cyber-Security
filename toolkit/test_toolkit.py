@@ -8,7 +8,9 @@ import json
 import tempfile
 import unittest
 import zlib
+from io import BytesIO, StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 from toolkit import (
     benchmark_harness, code_preaudit, dual_graph, evidence_verifier,
@@ -225,6 +227,56 @@ class AdvisoryTests(unittest.TestCase):
         empty_catalog = {**catalog, "count": 0, "vulnerabilities": []}
         with self.assertRaisesRegex(ValueError, "KEV catalog metadata is missing"):
             intel_feeds.kev("CVE-2099-0001", request=lambda *_: empty_catalog)
+
+    def test_epss_validates_both_probabilities(self):
+        identifier = "CVE-2099-0001"
+        row = {"cve": identifier, "epss": 0.25, "percentile": 0.75, "date": "2099-01-01"}
+
+        def lookup(result_row):
+            return intel_feeds.epss(
+                identifier, request=lambda *_: {"status": "OK", "data": [result_row]}
+            )
+
+        invalid_values = (
+            True, False, None, [], {}, "invalid", "NaN", "Infinity",
+            -0.01, 1.01, "-0.01", "1.01", 10 ** 400,
+        )
+        for field in ("epss", "percentile"):
+            for value in invalid_values:
+                with self.subTest(field=field, value=value):
+                    with self.assertRaises(ValueError):
+                        lookup({**row, field: value})
+
+        for score, percentile, expected in (
+            (0, 1, (0.0, 1.0)),
+            (1, 0, (1.0, 0.0)),
+            (0.25, 0.75, (0.25, 0.75)),
+            ("0.75", "0.25", (0.75, 0.25)),
+            ("0", "1", (0.0, 1.0)),
+        ):
+            with self.subTest(score=score, percentile=percentile):
+                result = lookup({**row, "epss": score, "percentile": percentile})
+                self.assertEqual((result["epss"], result["percentile"]), expected)
+                self.assertIsInstance(result["epss"], float)
+                self.assertIsInstance(result["percentile"], float)
+
+    def test_epss_cli_reports_oversized_integer_as_input_error(self):
+        identifier = "CVE-2099-0001"
+        document = {"status": "OK", "data": [{
+            "cve": identifier, "epss": 10 ** 400, "percentile": "0.75", "date": "2099-01-01",
+        }]}
+        with (
+            patch.object(intel_feeds, "build_opener") as build_opener,
+            patch("sys.argv", ["intel_feeds", "epss", identifier]),
+            patch("sys.stdout", new_callable=StringIO) as stdout,
+            patch("sys.stderr", new_callable=StringIO) as stderr,
+        ):
+            build_opener.return_value.open.return_value = BytesIO(json.dumps(document).encode())
+            status = intel_feeds.run(intel_feeds.main)
+
+        self.assertEqual(status, 2)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertEqual(stderr.getvalue(), "Input or operation failed (ValueError).\n")
 
     def test_fixed_source_requests_and_matches(self):
         def fake_request(url, payload):
