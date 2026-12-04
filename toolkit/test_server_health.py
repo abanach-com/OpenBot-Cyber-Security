@@ -25,6 +25,7 @@ health = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(health)
 
 NOW = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+NOW_NS = int(NOW.timestamp()) * 1_000_000_000
 SAMPLE = {
     "service": "fixture",
     "observed_at": "2026-01-01T12:00:00Z",
@@ -66,11 +67,11 @@ class SnapshotTests(unittest.TestCase):
 
         def replay(interval_seconds):
             readings = []
-            with patch.object(health, "datetime", wraps=datetime) as clock:
+            with patch.object(health.time, "time_ns") as clock:
                 for elapsed in range(0, legacy_interval + 1, interval_seconds):
                     observed_at = anchor + timedelta(seconds=elapsed)
                     count = sum(elapsed - health.COUNTER_WINDOW < event <= elapsed for event in burst_seconds)
-                    clock.now.return_value = observed_at
+                    clock.return_value = health._datetime_ns(observed_at)
                     self.path.write_text(json.dumps({
                         **SAMPLE, "observed_at": observed_at.isoformat(), metric: count,
                     }), encoding="utf-8")
@@ -92,8 +93,7 @@ class SnapshotTests(unittest.TestCase):
         open_alerts = set()
         last_observed_at = None
         observations = []
-        with patch.object(health, "datetime", wraps=datetime) as clock:
-            clock.now.return_value = NOW
+        with patch.object(health.time, "time_ns", return_value=NOW_NS):
             for label, age, http_count, expected_code in (
                 ("fixture-a", 20, 5, 1),
                 ("fixture-b", 15, None, 2),
@@ -161,6 +161,33 @@ class SnapshotTests(unittest.TestCase):
         result = self.assess(service_state="unknown", disk_free_percent=0, http_5xx_count=None)
         self.assertEqual(result["status"], "alert")
         self.assertEqual(result["missing"], ["service_state", "http_5xx_count", "login_failure_count"])
+
+    def test_high_precision_observations_keep_the_original_alert_timestamp(self):
+        for stamp in ("2026-01-01T11:59:59.1234567Z", "2026-01-01T11:59:59.12345678+00:00",
+                      "2026-01-01T11:59:59.123456789Z"):
+            with self.subTest(stamp=stamp):
+                result = self.assess(observed_at=stamp, service_state="stopped")
+                self.assertEqual(result["status"], "alert")
+                self.assertEqual(result["alerts"], ["service_state"])
+                self.assertEqual(result["observed_at"], stamp)
+        invalid = self.assess(observed_at="2026-01-01T11:59:59.1234567890Z")
+        self.assertEqual(invalid["invalid_fields"], ["observed_at"])
+
+    def test_nanosecond_freshness_limits_in_pinned_snapshot(self):
+        # 123 ns past the fixture's whole second, including at the older boundary.
+        check_ns = NOW_NS + 123
+        for stamp, code, reason in (
+            ("2026-01-01T11:55:00.000000122Z", 2, "stale_sample"),
+            ("2026-01-01T11:55:00.000000123Z", 0, "checks_passed"),
+            ("2026-01-01T11:55:00.000000124Z", 0, "checks_passed"),
+            ("2026-01-01T12:00:00.000000122Z", 0, "checks_passed"),
+            ("2026-01-01T12:00:00.000000123Z", 0, "checks_passed"),
+            ("2026-01-01T12:00:00.000000124Z", 2, "future_sample"),
+        ):
+            with self.subTest(stamp=stamp), patch.object(health.time, "time_ns", return_value=check_ns):
+                self.path.write_text(json.dumps({**SAMPLE, "observed_at": stamp}), encoding="utf-8")
+                exit_code, output = invoke("snapshot", str(self.path), "--service", SAMPLE["service"])
+                self.assertEqual((exit_code, json.loads(output)["reason"]), (code, reason))
 
     def test_incomplete_sample_and_unavailable_file(self):
         self.assertEqual(health.snapshot(self.path, now=NOW)["reason"], "sample_unavailable")
@@ -294,6 +321,7 @@ class SnapshotTests(unittest.TestCase):
         disk_usage = SimpleNamespace(total=100, free=50)
         with (
             patch.object(health, "datetime", wraps=datetime) as clock,
+            patch.object(health.time, "time_ns", return_value=NOW_NS),
             patch.object(health.shutil, "disk_usage", return_value=disk_usage) as disk,
         ):
             clock.now.return_value = NOW

@@ -2,7 +2,7 @@
 """Check local service telemetry or send one HEAD request to a health URL."""
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import http.client
 import json
 import os
@@ -10,12 +10,15 @@ import re
 import shutil
 import ssl
 import stat
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
 
 MAX_SAMPLE_BYTES = 64 * 1024
 MAX_SAMPLE_AGE = 300
+NS_PER_SECOND = 1_000_000_000
+UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 MIN_DISK_FREE = 10
 HTTP_ERROR_LIMIT = 5
 LOGIN_FAILURE_LIMIT = 10
@@ -24,14 +27,15 @@ DEFAULT_TIMEOUT = 5
 MAX_TIMEOUT = 30
 SERVICE_STATES = ("running", "degraded", "stopped", "unknown")
 UTC_TIMESTAMP = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
-    r"(?:\.[0-9]{1,6})?(?:Z|\+00:00)"
+    r"(?P<seconds>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})"
+    r"(?:\.(?P<fraction>[0-9]{1,9}))?(?:Z|\+00:00)"
 )
 EXIT_CODES = {"healthy": 0, "alert": 1, "unknown": 2}
 
 SAMPLE_HELP = f"""Sample fields (UTF-8 JSON object, up to {MAX_SAMPLE_BYTES // 1024} KiB)
   service              Required service label, 1 to 128 printable characters.
   observed_at          Required UTC timestamp, e.g. 2026-01-01T12:00:00Z.
+                       Accepts up to 9 fractional digits and Z or +00:00.
                        Age must be 0 to {MAX_SAMPLE_AGE} seconds, inclusive.
   service_state        running, degraded, stopped, or unknown.
                        degraded and stopped trigger an alert.
@@ -73,16 +77,21 @@ def _valid_service(value) -> bool:
     )
 
 
-def _sample_time(value) -> datetime | None:
-    if not isinstance(value, str) or not UTC_TIMESTAMP.fullmatch(value):
+def _datetime_ns(value: datetime) -> int:
+    microseconds = (value - UNIX_EPOCH) // timedelta(microseconds=1)
+    return microseconds * 1_000
+
+
+def _sample_time_ns(value) -> int | None:
+    match = UTC_TIMESTAMP.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
         return None
-    time_format = "%Y-%m-%dT%H:%M:%S"
-    if "." in value:
-        time_format += ".%f"
     try:
-        return datetime.strptime(value, time_format + "%z")
+        second = datetime.fromisoformat(match["seconds"]).replace(tzinfo=timezone.utc)
     except ValueError:
         return None
+    fraction = (match["fraction"] or "").ljust(9, "0")
+    return _datetime_ns(second) + int(fraction)
 
 
 def _valid_count(value) -> bool:
@@ -190,14 +199,14 @@ def snapshot(path: str | Path, *, service: str | None = None, now: datetime | No
     valid_service = _valid_service(sample_service)
     if service is not None and valid_service and sample_service != service:
         return _result("unknown", "service_mismatch")
-    observed_at = _sample_time(sample.get("observed_at"))
+    observed_ns = _sample_time_ns(sample.get("observed_at"))
     state = sample.get("service_state")
     disk = sample.get("disk_free_percent")
     http_errors = sample.get("http_5xx_count")
     login_failures = sample.get("login_failure_count")
     field_checks = {
         "service": valid_service,
-        "observed_at": observed_at is not None,
+        "observed_at": observed_ns is not None,
         "service_state": state is None or state in SERVICE_STATES,
         "disk_free_percent": disk is None or (type(disk) in (int, float) and 0 <= disk <= 100),
         "http_5xx_count": http_errors is None or _valid_count(http_errors),
@@ -207,10 +216,11 @@ def snapshot(path: str | Path, *, service: str | None = None, now: datetime | No
     if invalid:
         return _result("unknown", "invalid_sample", invalid_fields=invalid)
 
-    age = ((now or datetime.now(timezone.utc)) - observed_at).total_seconds()
-    if age < 0:
+    checked_ns = time.time_ns() if now is None else _datetime_ns(now)
+    age_ns = checked_ns - observed_ns
+    if age_ns < 0:
         return _result("unknown", "future_sample")
-    if age > MAX_SAMPLE_AGE:
+    if age_ns > MAX_SAMPLE_AGE * NS_PER_SECOND:
         return _result("unknown", "stale_sample")
 
     alert_checks = {
