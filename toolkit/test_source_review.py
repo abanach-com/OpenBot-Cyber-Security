@@ -52,6 +52,215 @@ ssl._create_unverified_context()
         self.assertIn("create_default_context", findings[2]["remediation"])
         self.assertNotIn("example.invalid", json.dumps(result))
 
+    def test_tls_verification_in_unpacked_keyword_mappings(self):
+        path = self.sample("client.py", """import requests as web
+from httpx import Client
+raise RuntimeError('review must never execute this file')
+web.get(url, **{
+    'verify': False,
+})
+Client(**{**defaults, 'verify': False})
+web.head(url, **{'verify': False, 'timeout': 5}, **extra)
+""")
+        report = source_review.review(path)
+        self.assertTrue(report["complete"])
+        findings = report["files"][0]["findings"]
+        self.assertEqual([(item["rule"], item["line"]) for item in findings], [
+            ("PY-TLS-VERIFY-DISABLED", 5),
+            ("PY-TLS-VERIFY-DISABLED", 7),
+            ("PY-TLS-VERIFY-DISABLED", 8),
+        ])
+
+    def test_tls_mapping_overrides_and_unrelated_calls(self):
+        path = self.sample("client.py", """import requests
+requests.get(url, **{'verify': False, **{'verify': True}})
+requests.get(url, **{'verify': False, **runtime})
+requests.get(url, **{'verify': False, computed_key: setting})
+requests.get(url, **{'verify': 'local-ca.pem'})
+requests.get(url, **{'verify': flag})
+requests.get(url, **{'verify': False}, verify=True)
+requests.get(url, **{'verify': False, None: 'not a keyword'})
+requests.get(url, {'verify': False})
+other.get(url, **{'verify': False})
+""")
+        report = source_review.review(path)
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["files"][0]["status"], "clean")
+
+    def test_tls_parameter_shadows_import_only_in_its_scope(self):
+        path = self.sample("client.py", """from httpx import Client
+def build(Client):
+    def nested():
+        return Client(**{'verify': False})
+    return nested()
+build(dict)
+Client(**{'verify': False})
+factory = lambda *, Client: Client(**{'verify': False})
+async def local(Client, /):
+    return Client(**{'verify': False})
+def configured(Client=Client(**{'verify': False})):
+    return Client(verify=False)
+""")
+        report = source_review.review(path)
+        self.assertTrue(report["complete"])
+        self.assertEqual([item["line"] for item in report["files"][0]["findings"]], [7, 11])
+
+    def test_duplicate_keyword_is_still_present_after_unknown_dict_override(self):
+        path = self.sample("client.py", """import httpx
+options = {}
+httpx.Client(**{'verify': False}, **{'verify': True, **options})
+httpx.Client(**{**{'verify': True}, key: flag}, verify=False)
+httpx.Client(**{'timeout': 1, 'verify': False}, **{'timeout': 2, **options})
+httpx.Client(**{'verify': False}, **options)
+""")
+        report = source_review.review(path)
+        self.assertTrue(report["complete"])
+        self.assertEqual([item["line"] for item in report["files"][0]["findings"]], [6])
+
+    def test_tls_local_imports_assignments_and_comprehension_targets(self):
+        path = self.sample("client.py", """def local():
+    from httpx import Client
+    settings = [Client(**{'verify': False}) for Client in constructors]
+    return Client(**{'verify': False})
+def unrelated():
+    return Client(**{'verify': False})
+from httpx import AsyncClient as factory
+factory = factory(**{'verify': False})
+factory(**{'verify': False})
+""")
+        report = source_review.review(path)
+        self.assertTrue(report["complete"])
+        self.assertEqual([item["line"] for item in report["files"][0]["findings"]], [4, 8])
+
+    def test_tls_binding_does_not_cross_sibling_branches(self):
+        source = """def build(offline):
+    from httpx import Client
+    if offline:
+        Client = dict
+        return Client(**{'verify': False})
+    else:
+        return Client(verify=False)
+"""
+        report = source_review.review(self.sample("client.py", source))
+        self.assertTrue(report["complete"])
+        self.assertEqual([item["line"] for item in report["files"][0]["findings"]], [7])
+
+    def test_tls_closure_uses_import_visible_at_local_call(self):
+        prefix = ("from httpx import Client\n\n"
+                  "def make_client():\n    return Client(verify=False)\n")
+        for suffix, lines in [
+            ("make_client()\nClient = dict\n", [4]),
+            ("Client = dict\nmake_client()\n", []),
+            ("make_client()\nClient = dict\nmake_client()\n", [4]),
+        ]:
+            with self.subTest(suffix=suffix):
+                report = source_review.review(self.sample("client.py", prefix + suffix))
+                self.assertTrue(report["complete"])
+                self.assertEqual([f["line"] for f in report["files"][0]["findings"]], lines)
+
+    def test_returning_branch_does_not_restore_import_after_join(self):
+        source = """def build(offline):
+    from httpx import Client
+    if offline:
+        Client = dict
+    else:
+        return Client(**{'verify': False})
+    return Client(**{'verify': False})
+"""
+        report = source_review.review(self.sample("client.py", source))
+        self.assertEqual([f["line"] for f in report["files"][0]["findings"]], [6])
+
+    def test_local_definition_replaces_tls_import_after_its_defaults(self):
+        for definition in ["def Client(**options): return options", "class Client: pass"]:
+            with self.subTest(definition=definition):
+                source = f"from httpx import Client\n{definition}\nClient(**{{'verify': False}})\n"
+                report = source_review.review(self.sample("client.py", source))
+                self.assertEqual(report["files"][0]["status"], "clean")
+        source = """from httpx import Client
+def Client(default=Client(verify=False), **options): return options
+Client(**{'verify': False})
+"""
+        report = source_review.review(self.sample("client.py", source))
+        self.assertEqual([f["line"] for f in report["files"][0]["findings"]], [2])
+
+    def test_returning_handler_keeps_the_successful_tls_binding(self):
+        source = """def build(action):
+    from httpx import Client
+    try:
+        action()
+    except OSError:
+        Client = dict
+        return Client()
+    return Client(verify=False)
+"""
+        report = source_review.review(self.sample("client.py", source))
+        self.assertTrue(report["complete"])
+        self.assertEqual([f["line"] for f in report["files"][0]["findings"]], [8])
+
+    def test_try_else_handler_and_finally_bindings(self):
+        source = """from httpx import Client
+try:
+    work()
+except OSError as Client:
+    Client(**{'verify': False})
+except ValueError:
+    Client(verify=False)
+else:
+    Client(**{'verify': False})
+finally:
+    Client(verify=False)
+    Client = dict
+Client(verify=False)
+"""
+        report = source_review.review(self.sample("client.py", source))
+        self.assertEqual([f["line"] for f in report["files"][0]["findings"]], [7, 9, 11])
+
+    def test_finally_observes_a_returning_path_without_restoring_it_afterward(self):
+        source = """def build(action):
+    from httpx import Client
+    try:
+        action()
+    except OSError:
+        return
+    else:
+        Client = dict
+    finally:
+        Client(verify=False)
+    return Client(verify=False)
+"""
+        report = source_review.review(self.sample("client.py", source))
+        self.assertEqual([f["line"] for f in report["files"][0]["findings"]], [10])
+
+    def test_zero_iterations_and_separate_match_cases_preserve_an_import(self):
+        source = """from httpx import Client
+for item in items:
+    Client = dict
+Client(verify=False)
+from httpx import Client
+match mode:
+    case "local": Client = dict
+    case "remote": Client(**{'verify': False})
+    case Client: Client(verify=False)
+"""
+        report = source_review.review(self.sample("client.py", source))
+        self.assertEqual([f["line"] for f in report["files"][0]["findings"]], [4, 8])
+
+    def test_annotated_and_inline_assignments_evaluate_the_previous_binding(self):
+        for assignment in ("Client: object = Client(verify=False)", "(Client := Client(verify=False))"):
+            with self.subTest(assignment=assignment):
+                source = f"from httpx import Client\nClient: object\n{assignment}\nClient(verify=False)"
+                report = source_review.review(self.sample("client.py", source))
+                self.assertEqual([f["line"] for f in report["files"][0]["findings"]], [3])
+
+    def test_method_can_reference_a_later_module_import(self):
+        source = """class Factory:
+    def create(self):
+        return Client(verify=False)
+from httpx import Client
+"""
+        report = source_review.review(self.sample("client.py", source))
+        self.assertEqual([f["line"] for f in report["files"][0]["findings"]], [3])
+
     def test_flask_and_django_cookie_settings(self):
         self.sample("web/app.py", """from flask import Flask
 app = Flask(__name__)

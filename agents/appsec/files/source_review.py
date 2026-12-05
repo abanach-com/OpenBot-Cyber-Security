@@ -8,6 +8,7 @@ import os
 import re
 import stat
 from pathlib import Path
+from typing import NamedTuple
 
 
 MAX_FILE_BYTES = 256 * 1024
@@ -61,19 +62,31 @@ def cookie_setting(node):
     return None
 
 
-def cookie_mapping(mapping):
-    """Map possible cookie keys to value nodes, using None for unknown entries."""
+UNKNOWN_KEY = object()
+TRY_NODES = (ast.Try, getattr(ast, "TryStar", ast.Try))
+
+
+def dict_entries(mapping):
+    """Yield literal dictionary entries in order, marking keys determined at runtime."""
     if not isinstance(mapping, ast.Dict):
-        return dict.fromkeys(COOKIE_FLAGS)
-    settings = {}
+        yield UNKNOWN_KEY, None
+        return
     for key, value in zip(mapping.keys, mapping.values):
         if key is None:  # **mapping
-            settings.update(cookie_mapping(value))
+            yield from dict_entries(value)
         elif not isinstance(key, ast.Constant):
-            # A computed key may override any earlier flag.
+            yield UNKNOWN_KEY, None
+        else:
+            yield key.value, value
+
+
+def cookie_mapping(mapping):
+    settings = {}
+    for key, value in dict_entries(mapping):
+        if key is UNKNOWN_KEY:
             settings.update(dict.fromkeys(COOKIE_FLAGS))
-        elif isinstance(key.value, str) and key.value in COOKIE_FLAGS:
-            settings[key.value] = value
+        elif key in COOKIE_FLAGS:
+            settings[key] = value
     return settings
 
 
@@ -94,32 +107,329 @@ def config_call_settings(call):
     return positional.items()
 
 
-def python_findings(source):
-    tree = ast.parse(source)
-    imports = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for entry in node.names:
-                root = entry.name.split(".", 1)[0]
-                imports[entry.asname or root] = entry.name if entry.asname else root
-        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            for entry in node.names:
-                imports[entry.asname or entry.name] = f"{node.module}.{entry.name}"
+def disabled_tls_line(call):
+    seen = set()
+    line = None
+    for keyword in call.keywords:
+        keys = set()
+        value = None
+        entries = dict_entries(keyword.value) if keyword.arg is None else [(keyword.arg, keyword.value)]
+        for key, entry in entries:
+            if key is not UNKNOWN_KEY:
+                if not isinstance(key, str):
+                    return None  # Python requires string keyword names.
+                keys.add(key)
+            if key in (UNKNOWN_KEY, "verify"):
+                value = entry
+        # A later dict entry can replace a value without removing its key.
+        # The same key in two separate keyword arguments prevents the call.
+        if seen.intersection(keys):
+            return None
+        seen.update(keys)
+        if literal_false(value):
+            line = keyword.lineno if keyword.arg is not None else value.lineno
+    return line
 
-    for node in ast.walk(tree):
+
+def merge_bindings(destination, incoming):
+    """Retain origins possible on either path. Binding sets are immutable."""
+    for name, origins in incoming.items():
+        destination[name] = destination.get(name, frozenset()) | origins
+
+
+class ExitingBinding(NamedTuple):
+    """An incoming name visible in cleanup only on paths leaving this try."""
+
+    block: ast.AST
+    origin: object
+
+
+def origins_for(bindings, name):
+    for origin in bindings.get(name, ()):
+        while isinstance(origin, ExitingBinding):
+            origin = origin.origin
+        yield origin
+
+
+def exits_block(statements):
+    if not statements:
+        return False
+    last = statements[-1]
+    if isinstance(last, ast.If):
+        return exits_block(last.body) and exits_block(last.orelse)
+    if isinstance(last, TRY_NODES):
+        return exits_block(last.finalbody) or (
+            (exits_block(last.body) or exits_block(last.orelse))
+            and all(exits_block(handler.body) for handler in last.handlers)
+        )
+    return isinstance(last, (ast.Return, ast.Raise, ast.Break, ast.Continue))
+
+
+def comprehension_body(node):
+    # The outermost iterable is evaluated in the enclosing scope.
+    for index, generator in enumerate(node.generators):
+        if index:
+            yield generator.iter
+        yield generator.target
+        yield from generator.ifs
+    if isinstance(node, ast.DictComp):
+        yield node.key
+        yield node.value
+    else:
+        yield node.elt
+
+
+class ImportScope:
+    """Track import candidates in a single lexical scope without running the source."""
+
+    def __init__(self, inherited, *, class_enclosing=None):
+        self.bindings = inherited.copy()
+        self.import_names = set(inherited)
+        self.class_enclosing = class_enclosing
+        self.functions = {}
+        self.classes = []
+        self.call_sites = {}
+        self.loops = []
+        self.exception_entries = []
+
+    def visible_imports(self, bindings):
+        if self.class_enclosing is not None:
+            # Methods and comprehensions do not close over class-local imports.
+            return self.class_enclosing.copy()
+        result = {}
+        for name in self.import_names:
+            origins = frozenset(item for item in origins_for(bindings, name) if isinstance(item, str))
+            if origins:
+                result[name] = origins
+        return result
+
+    def scan(self, body):
+        yield from self.walk(body, self.bindings)
+        yield from self.scan_deferred()
+
+    def scan_deferred(self):
+        for nested in self.classes:
+            merge_bindings(nested.class_enclosing, self.visible_imports(self.bindings))
+            yield from nested.scan_deferred()
+        for node, at_definition in self.functions.items():
+            # A local function can run before or after a later reassignment.
+            # Direct calls supply the visible imports at those points. For an
+            # externally invoked function retain candidates from its enclosing scope.
+            if node in self.call_sites:
+                visible = self.call_sites[node]
+            else:
+                visible = at_definition
+                merge_bindings(visible, self.visible_imports(self.bindings))
+            for argument in ast.iter_child_nodes(node.args):
+                if isinstance(argument, ast.arg):
+                    visible.pop(argument.arg, None)
+            local_body = [node.body] if isinstance(node, ast.Lambda) else node.body
+            yield from ImportScope(visible).scan(local_body)
+
+    def visit_definition(self, node, bindings):
+        body = [node.body] if isinstance(node, ast.Lambda) else node.body
+        statements = set(body)
+        headers = [child for child in ast.iter_child_nodes(node) if child not in statements]
+        # Defaults, annotations, bases and decorators see the previous binding.
+        yield from self.walk(headers, bindings)
+        visible = self.visible_imports(bindings)
+        if isinstance(node, ast.ClassDef):
+            nested = ImportScope(bindings, class_enclosing=visible)
+            self.classes.append(nested)
+            yield from nested.walk(body, nested.bindings)
+            bindings.pop(node.name, None)
+        else:
+            self.functions[node] = visible
+            if not isinstance(node, ast.Lambda):
+                self.bind(bindings, node.name, node)
+                if self.class_enclosing is None:
+                    visible.pop(node.name, None)
+
+    def bind(self, bindings, name, origin):
+        bindings[name] = frozenset((origin,))
+        # A later statement in any enclosing try suite may raise.
+        for entries in self.exception_entries:
+            entries[name] = entries.get(name, frozenset()) | bindings[name]
+
+    def visit_import(self, node, bindings):
+        for entry in node.names:
+            if isinstance(node, ast.Import):
+                root = entry.name.split(".", 1)[0]
+                alias = entry.asname or root
+                origin = entry.name if entry.asname else root
+            else:
+                alias = entry.asname or entry.name
+                origin = "" if node.level else f"{node.module}.{entry.name}"
+            if origin.split(".", 1)[0] in {"requests", "httpx", "ssl"}:
+                self.import_names.add(alias)
+                self.bind(bindings, alias, origin)
+            else:
+                bindings.pop(alias, None)
+
+    def visit_try(self, node, bindings):
+        exceptional = bindings.copy()
+        self.exception_entries.append(exceptional)
+        yield from self.walk(node.body, bindings)
+        self.exception_entries.pop()
+
+        leaving = exceptional.copy()
+        continuing = {}
+        falls_through = not exits_block(node.body)
+        if falls_through:
+            yield from self.walk(node.orelse, bindings)
+            falls_through = not exits_block(node.orelse)
+        merge_bindings(continuing if falls_through else leaving, bindings)
+
+        for handler in node.handlers:
+            branch = exceptional.copy()
+            if handler.type is not None:
+                yield from self.walk([handler.type], branch)
+            branch.pop(handler.name, None)
+            yield from self.walk(handler.body, branch)
+            # Python deletes the exception variable when leaving the handler.
+            branch.pop(handler.name, None)
+            if exits_block(handler.body):
+                merge_bindings(leaving, branch)
+            else:
+                falls_through = True
+                merge_bindings(continuing, branch)
+            if not isinstance(node, ast.Try):
+                # Multiple except* handlers can run for the same exception group.
+                merge_bindings(exceptional, branch)
+
+        if node.finalbody:
+            # Cleanup also runs on return and uncaught exceptions, but those
+            # paths cannot supply names to statements after the try.
+            for name, origins in leaving.items():
+                active = continuing.get(name, frozenset())
+                continuing[name] = active.union(ExitingBinding(node, item) for item in origins - active)
+            yield from self.walk(node.finalbody, continuing)
+            for name, origins in continuing.items():
+                continuing[name] = frozenset(
+                    item for item in origins
+                    if not (isinstance(item, ExitingBinding) and item.block is node)
+                )
+        bindings.clear()
+        if falls_through and not exits_block(node.finalbody):
+            bindings.update(continuing)
+
+    def visit_loop(self, node, bindings):
+        is_while = isinstance(node, ast.While)
+        yield from self.walk([node.test if is_while else node.iter], bindings)
+        iteration = bindings.copy()
+        breaks, continues = {}, {}
+        self.loops.append((breaks, continues))
+        if not is_while:
+            yield from self.walk([node.target], iteration)
+        yield from self.walk(node.body, iteration)
+        self.loops.pop()
+        # A loop can run zero times. Completed iterations and continue paths
+        # can reach its else clause. Break paths bypass that clause.
+        if not exits_block(node.body):
+            merge_bindings(bindings, iteration)
+        merge_bindings(bindings, continues)
+        yield from self.walk(node.orelse, bindings)
+        if exits_block(node.orelse):
+            bindings.clear()
+        merge_bindings(bindings, breaks)
+
+    def visit_match(self, node, bindings):
+        yield from self.walk([node.subject], bindings)
+        continuing = {}
+        exhaustive = False
+        for case in node.cases:
+            branch = bindings.copy()
+            yield from self.walk([case.pattern], branch)
+            if case.guard is not None:
+                yield from self.walk([case.guard], branch)
+            elif isinstance(case.pattern, ast.MatchAs) and case.pattern.pattern is None:
+                exhaustive = True
+            yield from self.walk(case.body, branch)
+            if not exits_block(case.body):
+                merge_bindings(continuing, branch)
+        if exhaustive:
+            bindings.clear()
+        merge_bindings(bindings, continuing)
+
+    def walk(self, nodes, bindings):
+        pending = list(reversed(nodes))
+        while pending:
+            node = pending.pop()
+            yield node, bindings
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                self.visit_import(node, bindings)
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                bindings.pop(node.id, None)
+            elif isinstance(node, (ast.MatchAs, ast.MatchStar)):
+                bindings.pop(node.name, None)
+            elif isinstance(node, ast.MatchMapping):
+                bindings.pop(node.rest, None)
+            elif isinstance(node, TRY_NODES):
+                yield from self.visit_try(node, bindings)
+                continue
+            elif isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+                yield from self.visit_loop(node, bindings)
+                continue
+            elif isinstance(node, (ast.Break, ast.Continue)) and self.loops:
+                breaks, continues = self.loops[-1]
+                merge_bindings(breaks if isinstance(node, ast.Break) else continues, bindings)
+            elif isinstance(node, ast.Match):
+                yield from self.visit_match(node, bindings)
+                continue
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+                yield from self.visit_definition(node, bindings)
+                continue
+            elif isinstance(node, ast.If):
+                yield from self.walk([node.test], bindings)
+                alternative = bindings.copy()
+                yield from self.walk(node.body, bindings)
+                yield from self.walk(node.orelse, alternative)
+                if exits_block(node.body):
+                    bindings.clear()
+                if not exits_block(node.orelse):
+                    merge_bindings(bindings, alternative)
+                continue
+            elif isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+                yield from self.walk([node.generators[0].iter], bindings)
+                local = ImportScope(self.visible_imports(bindings))
+                yield from local.scan(list(comprehension_body(node)))
+                continue
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                for origin in origins_for(bindings, node.func.id):
+                    if origin in self.functions:
+                        captured = self.call_sites.setdefault(origin, {})
+                        merge_bindings(captured, self.visible_imports(bindings))
+
+            if isinstance(node, ast.Assign):
+                children = [node.value, *node.targets]
+            elif isinstance(node, (ast.NamedExpr, ast.AugAssign)):
+                children = [node.value, node.target]
+            elif isinstance(node, ast.AnnAssign):
+                children = [] if node.value is None else [node.value]
+                if node.value is not None or not isinstance(node.target, ast.Name):
+                    children.append(node.target)
+                children.append(node.annotation)
+            else:
+                children = list(ast.iter_child_nodes(node))
+            pending.extend(reversed(children))
+
+
+def python_findings(source):
+    for node, imports in ImportScope({}).scan(ast.parse(source).body):
         settings = []
         if isinstance(node, ast.Call):
             name = dotted_name(node.func) or ""
             root, dot, member = name.partition(".")
-            target = f"{imports[root]}{dot}{member}" if root in imports else None
-            if target in TLS_CALLS:
-                for keyword in node.keywords:
-                    if keyword.arg == "verify" and literal_false(keyword.value):
-                        yield (
-                            "PY-TLS-VERIFY-DISABLED", keyword.lineno,
-                            "Omit verify=False or configure the appropriate trusted CA bundle.",
-                        )
-            if target == "ssl._create_unverified_context":
+            targets = {f"{origin}{dot}{member}" for origin in origins_for(imports, root)
+                       if isinstance(origin, str)}
+            if targets & TLS_CALLS:
+                line = disabled_tls_line(node)
+                if line is not None:
+                    yield (
+                        "PY-TLS-VERIFY-DISABLED", line,
+                        "Omit verify=False or configure the appropriate trusted CA bundle.",
+                    )
+            if "ssl._create_unverified_context" in targets:
                 yield (
                     "PY-TLS-VERIFY-DISABLED", node.lineno,
                     "Use ssl.create_default_context() with the required trust store.",
