@@ -25,6 +25,7 @@ LOGIN_FAILURE_LIMIT = 10
 COUNTER_WINDOW = 300
 DEFAULT_TIMEOUT = 5
 MAX_TIMEOUT = 30
+MAX_INTERIM_RESPONSES = 16
 SERVICE_STATES = ("running", "degraded", "stopped", "unknown")
 UTC_TIMESTAMP = re.compile(
     r"(?P<seconds>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})"
@@ -242,6 +243,24 @@ def snapshot(path: str | Path, *, service: str | None = None, now: datetime | No
     return _result("healthy", "checks_passed", **evidence)
 
 
+class _HealthResponse(http.client.HTTPResponse):
+    """Read the status for one HEAD request through any interim responses."""
+
+    def _read_status(self):
+        # http.client skips 100 Continue but can return 103 Early Hints as final.
+        for skipped in range(MAX_INTERIM_RESPONSES + 1):
+            version, status, reason = super()._read_status()
+            if status == 101 or status >= 200:
+                # After 101 the stream no longer carries ordinary HTTP responses.
+                return version, status, reason
+            # HTTPResponse.begin() only checks the version of the status we return.
+            if not re.fullmatch(r"HTTP/1\.[0-9]", version):
+                raise http.client.UnknownProtocol(version)
+            if skipped == MAX_INTERIM_RESPONSES:
+                raise http.client.HTTPException("Too many informational responses")
+            http.client.parse_headers(self.fp)
+
+
 def endpoint(url: str, *, timeout: float = DEFAULT_TIMEOUT) -> dict:
     """Request only HTTP headers from one explicitly supplied health URL."""
     if not 0 < timeout <= MAX_TIMEOUT:
@@ -279,6 +298,7 @@ def endpoint(url: str, *, timeout: float = DEFAULT_TIMEOUT) -> dict:
             )
         else:
             connection = http.client.HTTPConnection(host, port=port, timeout=timeout)
+        connection.response_class = _HealthResponse
         try:
             connection.request("HEAD", request_path)
             with connection.getresponse() as response:
@@ -365,7 +385,8 @@ to standard output, 2 measurement or input failure.
     remote = commands.add_parser(
         "endpoint", help="send one HEAD request", description=(
             "Send one direct HEAD request with TLS verification for HTTPS, no redirects, "
-            "and no authentication. HTTP 2xx is healthy, 3xx-5xx trigger an alert, "
+            f"and no authentication. Read up to {MAX_INTERIM_RESPONSES} interim responses. "
+            "Final HTTP 2xx is healthy, 3xx-5xx trigger an alert, "
             "and a failed or inconclusive check is unknown."
         ),
     )

@@ -356,6 +356,9 @@ class HealthHandler(BaseHTTPRequestHandler):
 
     def do_HEAD(self):
         self.server.requests.append((self.command, self.path, self.headers.get("Authorization")))
+        if self.path == "/interim":
+            self.wfile.write(self.server.interim_reply)
+            return
         if self.path.startswith("/redirect"):
             self.send_response(302, "fixture-reason")
             self.send_header("Location", "/redirect-target")
@@ -395,6 +398,39 @@ class EndpointTests(unittest.TestCase):
                 self.assertEqual(self.server.requests, [("HEAD", path, None)])
                 for marker in ("127.0.0.1", path, "fixture-", "redirect-target"):
                     self.assertNotIn(marker, output)
+
+    def test_one_head_uses_the_final_status_after_informational_responses(self):
+        hints = b"HTTP/1.1 103 Early Hints\r\nLink: </asset>; rel=preload\r\n\r\n"
+        interim_limit = b"HTTP/1.1 100 Continue\r\n\r\n" * health.MAX_INTERIM_RESPONSES
+        processing = b"HTTP/1.1 102 Processing\r\n\r\n"
+        upgrade = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: fixture\r\n\r\n"
+        healthy = b"HTTP/1.1 204 No Content\r\n\r\n"
+        redirect = b"HTTP/1.1 302 Found\r\nLocation: /other\r\n\r\n"
+        failure = b"HTTP/1.1 503 Service Unavailable\r\n\r\n"
+        cases = (
+            (hints + healthy, 0, "http_success", 204),
+            (processing + hints + failure, 1, "http_unhealthy", 503),
+            (hints + redirect, 1, "http_unhealthy", 302),
+            (hints, 2, "request_failed", None),
+            (hints + upgrade + healthy, 2, "unexpected_http_status", 101),
+            (interim_limit + healthy, 0, "http_success", 204),
+            (interim_limit + hints + healthy, 2, "request_failed", None),
+            (b"HTTP/invalid 103 Early Hints\r\n\r\n" + healthy, 2, "request_failed", None),
+            (hints + b"HTTP/2.0 102 Processing\r\n\r\n" + failure, 2, "request_failed", None),
+            (b"HTTP/1.x 103 Early Hints\r\n\r\n" + healthy, 2, "request_failed", None),
+            (b"HTTP/1.2 103 Early Hints\r\n\r\n" + healthy, 0, "http_success", 204),
+        )
+        for reply, code, reason, status in cases:
+            with self.subTest(reply=reply):
+                self.server.interim_reply = reply
+                self.server.requests.clear()
+                exit_code, output = invoke("endpoint", self.base_url + "/interim")
+                self.assertEqual(exit_code, code)
+                expected = {"status": ("healthy", "alert", "unknown")[code], "reason": reason}
+                if status is not None:
+                    expected["http_status"] = status
+                self.assertEqual(json.loads(output), expected)
+                self.assertEqual(self.server.requests, [("HEAD", "/interim", None)])
 
     def test_ipv6_endpoint_keeps_address_with_default_and_explicit_ports(self):
         for url, port in (
