@@ -3,8 +3,10 @@
 
 import argparse
 from datetime import datetime, timedelta, timezone
+from decimal import Context, Decimal, ROUND_UP
 import http.client
 import json
+import math
 import os
 import re
 import shutil
@@ -185,10 +187,14 @@ def snapshot(path: str | Path, *, service: str | None = None, now: datetime | No
         return _result("unknown", "sample_unavailable")
     if len(data) > MAX_SAMPLE_BYTES:
         return _result("unknown", "sample_too_large")
+    # Keep every digit that fits in the sample. Rounding away from zero keeps
+    # even extreme exponents on the correct side of the percentage limits.
+    numbers = Context(prec=MAX_SAMPLE_BYTES, rounding=ROUND_UP, traps=[])
     try:
         sample = json.loads(
             data.decode("utf-8-sig"),
             object_pairs_hook=_unique_keys,
+            parse_float=numbers.create_decimal,
             parse_constant=_reject_json_constant,
         )
     except (ValueError, RecursionError):
@@ -209,7 +215,10 @@ def snapshot(path: str | Path, *, service: str | None = None, now: datetime | No
         "service": valid_service,
         "observed_at": observed_ns is not None,
         "service_state": state is None or state in SERVICE_STATES,
-        "disk_free_percent": disk is None or (type(disk) in (int, float) and 0 <= disk <= 100),
+        "disk_free_percent": disk is None or (
+            (type(disk) is int or (isinstance(disk, Decimal) and disk.is_finite()))
+            and 0 <= disk <= 100
+        ),
         "http_5xx_count": http_errors is None or _valid_count(http_errors),
         "login_failure_count": login_failures is None or _valid_count(login_failures),
     }
@@ -344,11 +353,16 @@ def collect(
     if usage.total <= 0 or not 0 <= usage.free <= usage.total:
         return _result("unknown", "disk_measurement_failed")
 
+    scaled_free = 100 * usage.free
+    percent_free = scaled_free / usage.total
+    if percent_free == MIN_DISK_FREE and scaled_free < MIN_DISK_FREE * usage.total:
+        # Preserve a measured breach when the nearest float rounds up to the threshold.
+        percent_free = math.nextafter(percent_free, 0)
     return {
         "service": service,
         "observed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "service_state": service_state,
-        "disk_free_percent": usage.free / usage.total * 100,
+        "disk_free_percent": percent_free,
         **counts,
     }
 

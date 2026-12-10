@@ -162,6 +162,34 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(result["status"], "alert")
         self.assertEqual(result["missing"], ["service_state", "http_5xx_count", "login_failure_count"])
 
+    def test_snapshot_compares_the_reported_decimal_disk_percentage(self):
+        sample = json.dumps({**SAMPLE, "disk_free_percent": "DISK"})
+        for token, status in (
+            ("9.9999999999999999", "alert"),
+            ("99999999999999999e-16", "alert"),
+            ("10.0000000000000000", "healthy"),
+            ("10.0000000000000001", "healthy"),
+            ("100.0000000000000000", "healthy"),
+            ("100.0000000000000001", "unknown"),
+            ("1e-400", "alert"),
+            ("-1e-400", "unknown"),
+            ("1e-99999999999999999999", "alert"),
+            ("-1e-99999999999999999999", "unknown"),
+            ("0e99999999999999999999", "alert"),
+            ("1e99999999999999999999", "unknown"),
+            ("-0.0", "alert"),
+            ('"9.9"', "unknown"),
+        ):
+            with self.subTest(token=token):
+                # Insert the producer's JSON number without rounding it in the fixture.
+                self.path.write_text(sample.replace('"DISK"', token), encoding="utf-8")
+                report = health.snapshot(self.path, service=SAMPLE["service"], now=NOW)
+                self.assertEqual(report["status"], status)
+                if status == "unknown":
+                    self.assertEqual(report["invalid_fields"], ["disk_free_percent"])
+                elif status == "alert":
+                    self.assertEqual(report["alerts"], ["disk_free_percent"])
+
     def test_high_precision_observations_keep_the_original_alert_timestamp(self):
         for stamp in ("2026-01-01T11:59:59.1234567Z", "2026-01-01T11:59:59.12345678+00:00",
                       "2026-01-01T11:59:59.123456789Z"):
@@ -340,6 +368,27 @@ class SnapshotTests(unittest.TestCase):
             self.path.write_text(output, encoding="utf-8")
             self.assertEqual(invoke("snapshot", str(self.path))[0], 0)
             self.assertEqual(disk.call_count, 2)
+
+    def test_collected_percentage_preserves_the_disk_alert_boundary(self):
+        free_blocks = 2**50
+        for extra_blocks, expected_code in ((1, 1), (0, 0), (-1, 0)):
+            usage = SimpleNamespace(
+                total=(10 * free_blocks + extra_blocks) * 512, free=free_blocks * 512,
+            )
+            with (
+                self.subTest(extra_blocks=extra_blocks),
+                patch.object(health.shutil, "disk_usage", return_value=usage),
+            ):
+                code, sample = invoke(
+                    "collect", str(self.path.parent), "--service", "fixture",
+                    "--service-state", "running", "--http-5xx-count", "0",
+                )
+                self.assertEqual(code, 0)
+                self.path.write_text(sample, encoding="utf-8")
+                code, report = invoke("snapshot", str(self.path), "--service", "fixture")
+                self.assertEqual(code, expected_code)
+                alerts = ["disk_free_percent"] if expected_code == 1 else []
+                self.assertEqual(json.loads(report).get("alerts", []), alerts)
 
     def test_collect_reports_measurement_errors(self):
         code, output = invoke("collect", str(self.path), "--service", "fixture")
