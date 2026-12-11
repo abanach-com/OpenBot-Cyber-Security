@@ -259,12 +259,11 @@ class _HealthResponse(http.client.HTTPResponse):
         # http.client skips 100 Continue but can return 103 Early Hints as final.
         for skipped in range(MAX_INTERIM_RESPONSES + 1):
             version, status, reason = super()._read_status()
+            if not re.fullmatch(r"HTTP/1\.[0-9]", version):
+                raise http.client.UnknownProtocol(version)
             if status == 101 or status >= 200:
                 # After 101 the stream no longer carries ordinary HTTP responses.
                 return version, status, reason
-            # HTTPResponse.begin() only checks the version of the status we return.
-            if not re.fullmatch(r"HTTP/1\.[0-9]", version):
-                raise http.client.UnknownProtocol(version)
             if skipped == MAX_INTERIM_RESPONSES:
                 raise http.client.HTTPException("Too many informational responses")
             http.client.parse_headers(self.fp)

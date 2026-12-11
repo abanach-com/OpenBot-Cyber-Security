@@ -448,7 +448,7 @@ class EndpointTests(unittest.TestCase):
                 for marker in ("127.0.0.1", path, "fixture-", "redirect-target"):
                     self.assertNotIn(marker, output)
 
-    def test_one_head_uses_the_final_status_after_informational_responses(self):
+    def test_one_head_requires_a_valid_http_version_through_the_final_status(self):
         hints = b"HTTP/1.1 103 Early Hints\r\nLink: </asset>; rel=preload\r\n\r\n"
         interim_limit = b"HTTP/1.1 100 Continue\r\n\r\n" * health.MAX_INTERIM_RESPONSES
         processing = b"HTTP/1.1 102 Processing\r\n\r\n"
@@ -468,6 +468,12 @@ class EndpointTests(unittest.TestCase):
             (hints + b"HTTP/2.0 102 Processing\r\n\r\n" + failure, 2, "request_failed", None),
             (b"HTTP/1.x 103 Early Hints\r\n\r\n" + healthy, 2, "request_failed", None),
             (b"HTTP/1.2 103 Early Hints\r\n\r\n" + healthy, 0, "http_success", 204),
+            (b"HTTP/1.x 200 OK\r\n\r\n", 2, "request_failed", None),
+            (hints + b"HTTP/1.10 503 Unavailable\r\n\r\n", 2, "request_failed", None),
+            (b"HTTP/0.9 200 OK\r\n\r\n", 2, "request_failed", None),
+            (b"HTTP/1.x 101 Switching Protocols\r\n\r\n", 2, "request_failed", None),
+            (b"HTTP/1.0 503 Unavailable\r\n\r\n", 1, "http_unhealthy", 503),
+            (hints + b"HTTP/1.2 204 No Content\r\n\r\n", 0, "http_success", 204),
         )
         for reply, code, reason, status in cases:
             with self.subTest(reply=reply):
