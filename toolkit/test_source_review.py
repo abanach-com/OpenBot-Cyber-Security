@@ -52,6 +52,29 @@ ssl._create_unverified_context()
         self.assertIn("create_default_context", findings[2]["remediation"])
         self.assertNotIn("example.invalid", json.dumps(result))
 
+    def test_tls_verification_in_requests_api_imports(self):
+        source = """import requests
+import requests.api as api
+from requests import api as client
+from requests.api import request as send
+requests.api.get(url, verify=False)
+api.head(url, verify=False)
+client.post(url, **{'verify': False})
+send('GET', url, verify=False)
+api.get(url, verify=True)
+api.get(url, verify=policy)
+from other.api import get
+get(url, verify=False)
+def inspect(api):
+    api.get(url, verify=False)
+"""
+        report = source_review.review(self.sample("client.py", source))
+        self.assertTrue(report["complete"])
+        findings = report["files"][0]["findings"]
+        self.assertEqual([(item["rule"], item["line"]) for item in findings], [
+            ("PY-TLS-VERIFY-DISABLED", line) for line in (5, 6, 7, 8)
+        ])
+
     def test_tls_verification_in_unpacked_keyword_mappings(self):
         path = self.sample("client.py", """import requests as web
 from httpx import Client

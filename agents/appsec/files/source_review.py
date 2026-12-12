@@ -19,12 +19,9 @@ MAX_FINDINGS = 50
 
 TLS_CALLS = {
     f"{module}.{method}"
-    for module, methods in (
-        ("requests", "delete get head options patch post put request"),
-        ("httpx", "delete get head options patch post put request stream Client AsyncClient"),
-    )
-    for method in methods.split()
-}
+    for module in ("requests", "requests.api", "httpx")
+    for method in ("delete", "get", "head", "options", "patch", "post", "put", "request")
+} | {"httpx.stream", "httpx.Client", "httpx.AsyncClient"}
 COOKIE_FLAGS = {
     "SESSION_COOKIE_SECURE", "CSRF_COOKIE_SECURE", "SESSION_COOKIE_HTTPONLY",
 }
