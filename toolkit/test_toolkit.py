@@ -291,6 +291,23 @@ class AdvisoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "KEV catalog metadata is missing"):
             intel_feeds.kev("CVE-2099-0001", request=lambda *_: empty_catalog)
 
+    def test_kev_cli_rejects_invalid_or_duplicate_record_ids_before_reporting(self):
+        present = "CVE-2099-12345"
+        absent = "CVE-2099-0002"
+        valid = {"cveID": present, "dateAdded": "2099-01-01"}
+        invalid_rows = [
+            {}, {"cveID": None}, {"cveID": []}, {"cveID": "CVE-2099-123"},
+            {"cveID": present.lower()}, {**valid, "dateAdded": "2099-01-02"},
+        ]
+        for invalid in invalid_rows:
+            for rows in ([valid, invalid], [invalid, valid]):
+                catalog = {"dateReleased": "2099-01-02", "count": len(rows), "vulnerabilities": rows}
+                response = self._http_ok(json.dumps(catalog).encode())
+                for query in (present, absent):
+                    with self.subTest(rows=rows, query=query):
+                        result = self._run_cli_with_http_responses(("kev", query), response)
+                        self.assertEqual(result, (2, "", "Input or operation failed (ValueError).\n"))
+
     def test_epss_validates_both_probabilities(self):
         identifier = "CVE-2099-0001"
         row = {"cve": identifier, "epss": 0.25, "percentile": 0.75, "date": "2099-01-01"}

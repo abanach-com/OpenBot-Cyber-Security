@@ -71,7 +71,15 @@ def kev(identifier, request=_request):
     count = document.get("count")
     if type(count) is not int or count != len(rows):
         raise ValueError("KEV catalog count is invalid or does not match the record list")
-    match = next((row for row in rows if row["cveID"] == identifier), None)
+    records_by_cve = {}
+    for row in rows:
+        record_id = row.get("cveID")
+        if not isinstance(record_id, str) or not CVE.fullmatch(record_id):
+            raise ValueError("invalid CVE identifier in KEV catalog")
+        if record_id in records_by_cve:
+            raise ValueError("duplicate CVE identifier in KEV catalog")
+        records_by_cve[record_id] = row
+    match = records_by_cve.get(identifier)
     return {"cve": identifier, "listed": match is not None, "catalog_date": document["dateReleased"],
             "date_added": match["dateAdded"] if match is not None else None}
 
