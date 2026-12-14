@@ -48,13 +48,18 @@ def literal_false(node):
     return isinstance(node, ast.Constant) and node.value is False
 
 
+def is_config_target(node):
+    return (
+        isinstance(node, ast.Name) and node.id == "config"
+        or isinstance(node, ast.Attribute) and node.attr == "config"
+    )
+
+
 def cookie_setting(node):
     if isinstance(node, ast.Name):
         return node.id
     if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
-        if isinstance(node.value, ast.Attribute) and node.value.attr == "config":
-            return node.slice.value
-        if isinstance(node.value, ast.Name) and node.value.id == "config":
+        if is_config_target(node.value):
             return node.slice.value
     return None
 
@@ -439,6 +444,9 @@ def python_findings(source):
             settings = [(cookie_setting(target), node.value) for target in node.targets]
         elif isinstance(node, ast.AnnAssign):
             settings = [(cookie_setting(node.target), node.value)]
+        elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.BitOr):
+            if is_config_target(node.target):
+                settings = cookie_mapping(node.value).items()
 
         for key, value in settings:
             if literal_false(value) and isinstance(key, str) and key in COOKIE_FLAGS:
