@@ -252,8 +252,28 @@ def snapshot(path: str | Path, *, service: str | None = None, now: datetime | No
     return _result("healthy", "checks_passed", **evidence)
 
 
+class _HeadResponseStream:
+    """Keep the HTTP parser's line limits but distinguish EOF from a blank line."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def readline(self, limit=-1):
+        line = self.stream.readline(limit)
+        if not line:
+            raise http.client.IncompleteRead(b"")
+        return line
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
 class _HealthResponse(http.client.HTTPResponse):
     """Read the status for one HEAD request through any interim responses."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fp = _HeadResponseStream(self.fp)
 
     def _read_status(self):
         # http.client skips 100 Continue but can return 103 Early Hints as final.

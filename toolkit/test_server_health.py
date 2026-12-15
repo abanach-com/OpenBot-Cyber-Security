@@ -487,6 +487,24 @@ class EndpointTests(unittest.TestCase):
                 self.assertEqual(json.loads(output), expected)
                 self.assertEqual(self.server.requests, [("HEAD", "/interim", None)])
 
+    def test_endpoint_requires_the_empty_line_that_ends_the_headers(self):
+        hints = b"HTTP/1.1 103 Early Hints\r\n\r\n"
+        for prefix in (b"", hints):
+            for status in (200, 503):
+                head = f"HTTP/1.1 {status} Fixture\r\nX-Health: fixture\r\n\r\n".encode("ascii")
+                for end in range(len(head) + 1):
+                    with self.subTest(prefix=prefix, status=status, end=end):
+                        self.server.interim_reply = prefix + head[:end]
+                        self.server.requests.clear()
+                        code, output = invoke("endpoint", self.base_url + "/interim")
+                        if end < len(head):
+                            self.assertEqual(code, 2)
+                            self.assertEqual(json.loads(output), {"status": "unknown", "reason": "request_failed"})
+                        else:
+                            self.assertEqual(code, 0 if status == 200 else 1)
+                            self.assertEqual(json.loads(output)["http_status"], status)
+                        self.assertEqual(self.server.requests, [("HEAD", "/interim", None)])
+
     def test_ipv6_endpoint_keeps_address_with_default_and_explicit_ports(self):
         for url, port in (
             ("http://[::1]/health", 80), ("https://[::1]/health", 443),
