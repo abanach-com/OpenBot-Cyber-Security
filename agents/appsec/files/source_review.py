@@ -82,9 +82,25 @@ def dict_entries(mapping):
             yield key.value, value
 
 
-def cookie_mapping(mapping):
+def update_entries(argument):
+    """A dictionary update also accepts a sequence of key/value pairs."""
+    if not isinstance(argument, (ast.List, ast.Tuple)):
+        yield from dict_entries(argument)
+        return
+    for pair in argument.elts:
+        if isinstance(pair, (ast.List, ast.Tuple)) and len(pair.elts) == 2:
+            key, value = pair.elts
+            if isinstance(key, ast.Constant) and not isinstance(value, ast.Starred):
+                yield key.value, value
+                continue
+        # An unresolved sequence may replace any setting.
+        yield UNKNOWN_KEY, None
+        return
+
+
+def cookie_settings(entries):
     settings = {}
-    for key, value in dict_entries(mapping):
+    for key, value in entries:
         if key is UNKNOWN_KEY:
             settings.update(dict.fromkeys(COOKIE_FLAGS))
         elif key in COOKIE_FLAGS:
@@ -93,11 +109,12 @@ def cookie_mapping(mapping):
 
 
 def config_call_settings(call):
-    positional = cookie_mapping(call.args[0]) if len(call.args) == 1 else {}
+    entries = update_entries if call.func.attr == "update" else dict_entries
+    positional = cookie_settings(entries(call.args[0])) if len(call.args) == 1 else {}
     keywords = {}
     for keyword in call.keywords:
         if keyword.arg is None:
-            for key, value in cookie_mapping(keyword.value).items():
+            for key, value in cookie_settings(dict_entries(keyword.value)).items():
                 positional.pop(key, None)
                 # In a valid call, separate keyword arguments cannot overwrite
                 # each other. A known keyword survives other unknown mappings.
@@ -446,7 +463,7 @@ def python_findings(source):
             settings = [(cookie_setting(node.target), node.value)]
         elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.BitOr):
             if is_config_target(node.target):
-                settings = cookie_mapping(node.value).items()
+                settings = cookie_settings(update_entries(node.value)).items()
 
         for key, value in settings:
             if literal_false(value) and isinstance(key, str) and key in COOKIE_FLAGS:
