@@ -487,6 +487,19 @@ class EndpointTests(unittest.TestCase):
                 self.assertEqual(json.loads(output), expected)
                 self.assertEqual(self.server.requests, [("HEAD", "/interim", None)])
 
+    def test_endpoint_requires_three_ascii_digits_in_each_status_code(self):
+        hints = b"HTTP/1.1 103 Early Hints\r\n\r\n"
+        healthy = b"HTTP/1.1 204 No Content\r\n\r\n"
+        for prefix in (b"", hints):
+            for token in (b"+200", b"0503", b"2_00", b"+103", b"0100", b"1_03"):
+                with self.subTest(prefix=prefix, token=token):
+                    self.server.interim_reply = prefix + b"HTTP/1.1 " + token + b" Fixture\r\n\r\n" + healthy
+                    self.server.requests.clear()
+                    code, output = invoke("endpoint", self.base_url + "/interim")
+                    self.assertEqual(code, 2)
+                    self.assertEqual(json.loads(output), {"status": "unknown", "reason": "request_failed"})
+                    self.assertEqual(self.server.requests, [("HEAD", "/interim", None)])
+
     def test_endpoint_requires_the_empty_line_that_ends_the_headers(self):
         hints = b"HTTP/1.1 103 Early Hints\r\n\r\n"
         for prefix in (b"", hints):

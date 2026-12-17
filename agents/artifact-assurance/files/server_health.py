@@ -28,6 +28,7 @@ COUNTER_WINDOW = 300
 DEFAULT_TIMEOUT = 5
 MAX_TIMEOUT = 30
 MAX_INTERIM_RESPONSES = 16
+MAX_STATUS_LINE_BYTES = 65536
 SERVICE_STATES = ("running", "degraded", "stopped", "unknown")
 UTC_TIMESTAMP = re.compile(
     r"(?P<seconds>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})"
@@ -278,12 +279,18 @@ class _HealthResponse(http.client.HTTPResponse):
     def _read_status(self):
         # http.client skips 100 Continue but can return 103 Early Hints as final.
         for skipped in range(MAX_INTERIM_RESPONSES + 1):
-            version, status, reason = super()._read_status()
-            if not re.fullmatch(r"HTTP/1\.[0-9]", version):
-                raise http.client.UnknownProtocol(version)
+            line = self.fp.readline(MAX_STATUS_LINE_BYTES + 1)
+            if len(line) > MAX_STATUS_LINE_BYTES:
+                raise http.client.LineTooLong("status line")
+            fields = line.split(None, 2)
+            if (len(fields) < 2 or not re.fullmatch(rb"HTTP/1\.[0-9]", fields[0])
+                    or not re.fullmatch(rb"[1-9][0-9]{2}", fields[1])):
+                raise http.client.HTTPException("Invalid HTTP status line")
+            status = int(fields[1])
             if status == 101 or status >= 200:
                 # After 101 the stream no longer carries ordinary HTTP responses.
-                return version, status, reason
+                reason = fields[2].decode("iso-8859-1") if len(fields) == 3 else ""
+                return fields[0].decode("ascii"), status, reason
             if skipped == MAX_INTERIM_RESPONSES:
                 raise http.client.HTTPException("Too many informational responses")
             http.client.parse_headers(self.fp)
