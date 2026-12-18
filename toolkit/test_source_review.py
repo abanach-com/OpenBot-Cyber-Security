@@ -75,6 +75,30 @@ def inspect(api):
             ("PY-TLS-VERIFY-DISABLED", line) for line in (5, 6, 7, 8)
         ])
 
+    def test_tls_verification_on_new_requests_sessions(self):
+        source = """import requests as web
+from requests.sessions import Session as Client
+web.Session().get(url,
+                  verify=False)
+Client().request('POST', url, **{'verify': False})
+web.sessions.session().send(prepared, verify=False)
+web.session().head(url, verify=True)
+web.Session().put(url, verify=policy)
+web.Session().close(verify=False)
+web.Session(invalid=True).get(url, verify=False)
+other.Session().get(url, verify=False)
+def inspect(Client):
+    Client().get(url, verify=False)
+Client = other_factory
+Client().get(url, verify=False)
+"""
+        report = source_review.review(self.sample("client.py", source))
+        self.assertTrue(report["complete"])
+        findings = report["files"][0]["findings"]
+        self.assertEqual([(item["rule"], item["line"]) for item in findings], [
+            ("PY-TLS-VERIFY-DISABLED", line) for line in (4, 5, 6)
+        ])
+
     def test_tls_verification_in_unpacked_keyword_mappings(self):
         path = self.sample("client.py", """import requests as web
 from httpx import Client

@@ -17,10 +17,15 @@ MAX_ENTRIES = 256
 MAX_DEPTH = 8
 MAX_FINDINGS = 50
 
+REQUEST_METHODS = {"delete", "get", "head", "options", "patch", "post", "put", "request"}
+SESSION_METHODS = REQUEST_METHODS | {"send"}
+SESSION_FACTORIES = {
+    "requests.Session", "requests.session", "requests.sessions.Session", "requests.sessions.session",
+}
 TLS_CALLS = {
     f"{module}.{method}"
     for module in ("requests", "requests.api", "httpx")
-    for method in ("delete", "get", "head", "options", "patch", "post", "put", "request")
+    for method in REQUEST_METHODS
 } | {"httpx.stream", "httpx.Client", "httpx.AsyncClient"}
 COOKIE_FLAGS = {
     "SESSION_COOKIE_SECURE", "CSRF_COOKIE_SECURE", "SESSION_COOKIE_HTTPONLY",
@@ -433,15 +438,28 @@ class ImportScope:
             pending.extend(reversed(children))
 
 
+def imported_targets(name, imports):
+    root, dot, member = name.partition(".")
+    return {f"{origin}{dot}{member}" for origin in origins_for(imports, root)
+            if isinstance(origin, str)}
+
+
+def new_session_method(func, imports):
+    if not isinstance(func, ast.Attribute) or func.attr not in SESSION_METHODS:
+        return False
+    factory = func.value
+    if not isinstance(factory, ast.Call) or factory.args or factory.keywords:
+        return False
+    return bool(SESSION_FACTORIES & imported_targets(dotted_name(factory.func) or "", imports))
+
+
 def python_findings(source):
     for node, imports in ImportScope({}).scan(ast.parse(source).body):
         settings = []
         if isinstance(node, ast.Call):
             name = dotted_name(node.func) or ""
-            root, dot, member = name.partition(".")
-            targets = {f"{origin}{dot}{member}" for origin in origins_for(imports, root)
-                       if isinstance(origin, str)}
-            if targets & TLS_CALLS:
+            targets = imported_targets(name, imports)
+            if targets & TLS_CALLS or new_session_method(node.func, imports):
                 line = disabled_tls_line(node)
                 if line is not None:
                     yield (
