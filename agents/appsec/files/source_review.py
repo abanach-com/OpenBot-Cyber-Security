@@ -95,9 +95,14 @@ def update_entries(argument):
     for pair in argument.elts:
         if isinstance(pair, (ast.List, ast.Tuple)) and len(pair.elts) == 2:
             key, value = pair.elts
-            if isinstance(key, ast.Constant) and not isinstance(value, ast.Starred):
-                yield key.value, value
-                continue
+            if not isinstance(value, ast.Starred):
+                if isinstance(key, ast.Constant):
+                    yield key.value, value
+                    continue
+                if isinstance(key, (ast.Name, ast.Attribute, ast.Subscript, ast.Call)):
+                    # A dynamic key can overwrite earlier flags. Later pairs still apply.
+                    yield UNKNOWN_KEY, None
+                    continue
         # An unresolved sequence may replace any setting.
         yield UNKNOWN_KEY, None
         return

@@ -396,6 +396,26 @@ config | [('CSRF_COOKIE_SECURE', False)]
             self.assertEqual(finding["rule"], "WEB-COOKIE-FLAG-DISABLED")
             self.assertIn(flag, finding["remediation"])
 
+    def test_cookie_pair_with_dynamic_key_only_obscures_earlier_settings(self):
+        path = self.sample("app.py", """app.config.update([
+    ("SESSION_COOKIE_HTTPONLY", False),
+    (setting_name, default_value),
+    ("SESSION_COOKIE_SECURE", False),
+])
+config |= ([options.key, enabled], ["CSRF_COOKIE_SECURE", False])
+config.update([(names[0], enabled), ("SESSION_COOKIE_SECURE", False)], SESSION_COOKIE_SECURE=True)
+config |= [("SESSION_COOKIE_SECURE", False), (choose_key(), enabled)]
+config.update([([], enabled), ("SESSION_COOKIE_SECURE", False)])
+""")
+        report = source_review.review(path)
+        self.assertTrue(report["complete"])
+        findings = report["files"][0]["findings"]
+        self.assertEqual([(item["rule"], item["line"]) for item in findings], [
+            ("WEB-COOKIE-FLAG-DISABLED", 4), ("WEB-COOKIE-FLAG-DISABLED", 6),
+        ])
+        self.assertIn("SESSION_COOKIE_SECURE", findings[0]["remediation"])
+        self.assertIn("CSRF_COOKIE_SECURE", findings[1]["remediation"])
+
     def test_flask_mapping_overrides_and_unknown_values(self):
         path = self.sample("app.py", """config.update({'SESSION_COOKIE_SECURE': False}, SESSION_COOKIE_SECURE=True)
 config.update({'SESSION_COOKIE_SECURE': False, 'SESSION_COOKIE_SECURE': True})
