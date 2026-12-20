@@ -453,6 +453,19 @@ server {
             "remediation": "Set autoindex off in the applicable context and verify the effective configuration.",
         }])
 
+    def test_nginx_hash_in_argument_preserves_the_next_directive(self):
+        path = self.sample("site.conf", """server {
+    set $help /docs#start; # autoindex on;
+    # autoindex on;
+    autoindex on;
+}
+""")
+        report = source_review.review(path)
+        self.assertTrue(report["complete"])
+        findings = report["files"][0]["findings"]
+        self.assertEqual([(item["rule"], item["line"]) for item in findings],
+                         [("NGINX-AUTOINDEX-ENABLED", 4)])
+
     def test_nginx_autoindex_accepts_case_insensitive_flags(self):
         for flag, status in (("ON", "candidate"), ("'oN'", "candidate"),
                              ("OFF", "clean"), ('"oFf"', "clean")):

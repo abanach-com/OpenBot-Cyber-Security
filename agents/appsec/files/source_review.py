@@ -31,9 +31,10 @@ COOKIE_FLAGS = {
     "SESSION_COOKIE_SECURE", "CSRF_COOKIE_SECURE", "SESSION_COOKIE_HTTPONLY",
 }
 NGINX_TOKEN = re.compile(
+    # A hash starts a comment at a token boundary but is literal inside a word.
     r'''(?P<space>\s+|\#[^\n]*)|(?P<punct>[{};])|'''
     r'''(?P<quoted>"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|'''
-    r'''(?P<word>(?:\\[\s\S]|\$\{\w+\}|[^\s{};#'"\\])+)''',
+    r'''(?P<word>(?:\\[\s\S]|\$\{\w+\}|[^\s{};'"\\])+)''',
     re.VERBOSE,
 )
 NGINX_MARKERS = {"autoindex", "events", "http", "location", "proxy_pass", "server", "server_name"}
