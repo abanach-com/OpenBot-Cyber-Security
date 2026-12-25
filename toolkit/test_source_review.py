@@ -346,6 +346,44 @@ other.{method}({{'SESSION_COOKIE_SECURE': False}})
                                  [("WEB-COOKIE-FLAG-DISABLED", 3)])
                 self.assertIn("SESSION_COOKIE_HTTPONLY", result["findings"][0]["remediation"])
 
+    def test_flask_from_mapping_binds_named_mapping_before_cookie_keywords(self):
+        path = self.sample("app.py", """app.config.from_mapping(mapping={
+    'SESSION_COOKIE_SECURE': False,
+    'CSRF_COOKIE_SECURE': False,
+}, SESSION_COOKIE_SECURE=True)
+config.from_mapping(SESSION_COOKIE_HTTPONLY=True, mapping={'SESSION_COOKIE_HTTPONLY': False})
+config.from_mapping(**{'mapping': {'SESSION_COOKIE_HTTPONLY': False}})
+config.from_mapping(mapping={'SESSION_COOKIE_SECURE': False}, **overrides)
+config.from_mapping(mapping=defaults, **overrides, SESSION_COOKIE_SECURE=False)
+config.from_mapping({}, mapping={'CSRF_COOKIE_SECURE': False})
+config.from_mapping(mapping={'CSRF_COOKIE_SECURE': False}, **{'mapping': defaults})
+config.update(mapping={'SESSION_COOKIE_SECURE': False})
+other.from_mapping(mapping={'SESSION_COOKIE_SECURE': False})
+""")
+        report = source_review.review(path)
+        self.assertTrue(report["complete"])
+        findings = report["files"][0]["findings"]
+        expected = [(3, "CSRF_COOKIE_SECURE"), (6, "SESSION_COOKIE_HTTPONLY"), (8, "SESSION_COOKIE_SECURE")]
+        self.assertEqual([item["line"] for item in findings], [line for line, _ in expected])
+        for item, (_, flag) in zip(findings, expected):
+            self.assertEqual(item["rule"], "WEB-COOKIE-FLAG-DISABLED")
+            self.assertIn(flag, item["remediation"])
+
+    def test_config_call_positional_unpacking_preserves_flags_in_valid_calls(self):
+        path = self.sample("app.py", """config.from_mapping({}, *(), SESSION_COOKIE_SECURE=False)
+config.update({}, *(), SESSION_COOKIE_HTTPONLY=False)
+config.from_mapping(*[], mapping={'CSRF_COOKIE_SECURE': False})
+config.from_mapping(*({},), mapping={'CSRF_COOKIE_SECURE': False}, SESSION_COOKIE_SECURE=False)
+config.update(*({}, {}), SESSION_COOKIE_SECURE=False)
+config.from_mapping({}, *args, SESSION_COOKIE_SECURE=False)
+""")
+        report = source_review.review(path)
+        self.assertTrue(report["complete"])
+        findings = report["files"][0]["findings"]
+        self.assertEqual([(item["rule"], item["line"]) for item in findings], [
+            ("WEB-COOKIE-FLAG-DISABLED", line) for line in (1, 2, 3, 6)
+        ])
+
     def test_cookie_flags_in_in_place_config_updates(self):
         path = self.sample("app.py", """app.config |= {
     'SESSION_COOKIE_SECURE': False,

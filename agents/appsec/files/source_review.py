@@ -119,22 +119,54 @@ def cookie_settings(entries):
     return settings
 
 
+def known_positional_arguments(arguments):
+    for argument in arguments:
+        if not isinstance(argument, ast.Starred):
+            yield argument
+        elif isinstance(argument.value, (ast.List, ast.Tuple)):
+            yield from known_positional_arguments(argument.value.elts)
+
+
 def config_call_settings(call):
-    entries = update_entries if call.func.attr == "update" else dict_entries
-    positional = cookie_settings(entries(call.args[0])) if len(call.args) == 1 else {}
+    # Unresolved star arguments may be empty. Reject only definite collisions.
+    positional = list(known_positional_arguments(call.args))
+    if len(positional) > 1:
+        return ()
     keywords = {}
+    seen = set()
+    unknown_keywords = False
     for keyword in call.keywords:
-        if keyword.arg is None:
-            for key, value in cookie_settings(dict_entries(keyword.value)).items():
-                positional.pop(key, None)
-                # In a valid call, separate keyword arguments cannot overwrite
-                # each other. A known keyword survives other unknown mappings.
-                if value is not None:
-                    keywords[key] = value
-        elif keyword.arg in COOKIE_FLAGS:
-            keywords[keyword.arg] = keyword.value
-    positional.update(keywords)
-    return positional.items()
+        entries = dict_entries(keyword.value) if keyword.arg is None else [(keyword.arg, keyword.value)]
+        known_values = {}
+        keys = set()
+        for key, value in entries:
+            if key is UNKNOWN_KEY:
+                # A runtime key can replace any earlier value in this dictionary.
+                known_values.clear()
+                unknown_keywords = True
+            elif isinstance(key, str):
+                keys.add(key)
+                known_values[key] = value
+            else:
+                return ()  # Keyword names must be strings.
+        if seen.intersection(keys):
+            return ()  # Separate keyword arguments cannot supply the same name.
+        seen.update(keys)
+        keywords.update(known_values)
+
+    mapping = positional[0] if positional else None
+    if call.func.attr == "from_mapping":
+        if mapping is not None and "mapping" in seen:
+            return ()
+        if mapping is None:
+            mapping = keywords.pop("mapping", None)
+        entries_for = dict_entries
+    else:
+        entries_for = update_entries
+    # Flask applies the mapping first, then the remaining keyword arguments.
+    settings = {} if mapping is None or unknown_keywords else cookie_settings(entries_for(mapping))
+    settings.update((key, value) for key, value in keywords.items() if key in COOKIE_FLAGS)
+    return settings.items()
 
 
 def disabled_tls_line(call):
