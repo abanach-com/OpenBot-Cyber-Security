@@ -448,7 +448,9 @@ to standard output, 2 measurement or input failure.
 
     args = parser.parse_args(argv)
     if args.command == "snapshot":
-        result = snapshot(args.path, service=args.service)
+        # Older argparse returns an empty list when the explicit value is "--".
+        service = "--" if args.service == [] else args.service
+        result = snapshot(args.path, service=service)
     elif args.command == "endpoint":
         result = endpoint(args.url, timeout=args.timeout)
     else:
