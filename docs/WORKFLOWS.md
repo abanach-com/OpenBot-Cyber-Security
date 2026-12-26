@@ -39,6 +39,8 @@ Read each file's reported status. A `candidate` has a rule, file, line, and prop
 
 `Monitor one local service snapshot` imports inactive with a three-minute interval. Before enabling it manually, set the approved service label and one absolute path to a regular local snapshot file. Use a file dedicated to the service, with write access limited to the approved producer and read access for Iona. Exclude network paths and links, including links in parent directories. Confirm the operator can read Iona's OpenBot chat, where the routine reports.
 
+If an existing routine passes `--service` and the label as two arguments, edit its instruction to pass one argument made from `--service=` and the exact configured label. For example, the service named `-night worker` needs the single argument `--service=-night worker`. Keep the configured path as a separate argument.
+
 The routine reads the latest saved snapshot once per run. A separate producer must publish fresh data in time for each read. For each counter, compare the `observed_at` timestamps of successive fresh, valid samples that include it. On-time observations three minutes apart give two minutes of overlap between five-minute windows. A gap longer than five minutes leaves time uncovered. Collector delays or missed runs can leave repeated or stale samples. A brief threshold breach can pass between observations even with overlap. Evaluate each window separately and never sum overlapping counts.
 
 The HEAD check remains manual. In a rehearsal, verify one alert or gap and one recovery before relying on scheduled reports.

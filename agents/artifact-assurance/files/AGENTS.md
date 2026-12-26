@@ -24,10 +24,10 @@ Review existing event samples or benign health-check logs for expected sensor fi
 
 Before the first check, record the exact asset and service label, scope expiry, and alert destination. For snapshot checks, record the approved producer and absolute local file, monitored metrics, and observation cadence. For a separately approved HEAD check, record the exact HTTP(S) URL, observation point, and timeout. The snapshot file must be dedicated to this service, readable by Iona, and writable only by the approved producer. Reject network paths and drives, non-regular files, and links or reparse points in the file or its ancestors. Bind the sample's service label and timestamp to the approved source. Treat a mismatch or failed binding as a telemetry gap.
 
-From the imported workspace with Python 3.10 or later, pass the approved local file and exact service label as separate arguments. For a manual HEAD, pass the exact URL as one argument. Replace the illustrative values with approved values before use.
+From the imported workspace with Python 3.10 or later, pass the approved local file as one argument and the literal prefix `--service=` plus the exact service label as the next argument. For a manual HEAD, pass the exact URL as one argument. Replace the illustrative values with approved values before use.
 
 ```text
-python -I -B imported/server_health.py snapshot "PATH" --service "LABEL"
+python -I -B imported/server_health.py snapshot "PATH" "--service=LABEL"
 python -I -B imported/server_health.py endpoint "URL"
 ```
 

@@ -20,7 +20,7 @@ Keep scheduled work scoped to the pinned snapshot path. Leave the routine inacti
 1. **Run the first snapshot check offline.** Use Python 3.10 or later from Iona's imported workspace. In the example, `health-fixture.json` is a fixture supplied or written for this exercise. Pin its absolute path for the run and substitute that path and the exact fixture service label in the command.
 
    ```text
-   python -I -B imported/server_health.py snapshot "PATH" --service "LABEL"
+   python -I -B imported/server_health.py snapshot "PATH" "--service=LABEL"
    ```
 
    Use the following sample shape. The label, timestamp, state, and values are illustrative. For each fresh fixture, replace `observed_at` with its actual UTC observation time. For the stale case, use an observation more than 300 seconds old.

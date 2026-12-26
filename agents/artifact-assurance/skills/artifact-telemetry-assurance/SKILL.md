@@ -17,10 +17,10 @@ Use static metadata and supplied logs for this workflow. Confirm sensor health t
 
 ## Check one service
 
-Run the bundled Python 3.10+ helper from Iona's OpenBot workspace. Bind the snapshot to one approved local file and exact service label. Pass the file and label as separate arguments. The `snapshot --help` output defines the schema, freshness limit, and thresholds. The collector should publish a fresh sample atomically to the selected file.
+Run the bundled Python 3.10+ helper from Iona's OpenBot workspace. Bind the snapshot to one approved local file and exact service label. Pass the file as one argument. Form the next argument by appending the exact label to `--service=`, even when the label starts with a hyphen or contains spaces. The `snapshot --help` output defines the schema, freshness limit, and thresholds. The collector should publish a fresh sample atomically to the selected file.
 
 ```text
-python -I -B imported/server_health.py snapshot "PATH" --service "LABEL"
+python -I -B imported/server_health.py snapshot "PATH" "--service=LABEL"
 ```
 
 For a separate, explicitly approved manual check, run the following command against the exact health URL designated by the owner. It sends one HEAD request with a timeout, HTTPS certificate verification, and no credentials, redirect following, or response body. Omit query parameters and fragments from the approved URL.
@@ -35,7 +35,7 @@ For fresh, valid snapshots, `observed_at` is the sample's UTC time and `checked`
 
 ## Configure the imported routine
 
-`Monitor one local service snapshot` imports paused with a 3-minute interval. Before enabling it, the owner sets the service label and a single absolute local snapshot path in the routine instruction and confirms that the operator receives messages in Iona's OpenBot chat. Use a regular file dedicated to the approved service and writable only by its producer. Reject network paths or drives and links or reparse points in the path or its ancestors. Always pass the pinned path and label separately to `snapshot PATH --service LABEL`. Keep the HEAD test manual and separately scoped.
+`Monitor one local service snapshot` imports paused with a 3-minute interval. Before enabling it, the owner sets the service label and a single absolute local snapshot path in the routine instruction and confirms that the operator receives messages in Iona's OpenBot chat. Use a regular file dedicated to the approved service and writable only by its producer. Reject network paths or drives and links or reparse points in the path or its ancestors. Keep the HEAD test manual and separately scoped.
 
 Have the approved producer refresh the file atomically at least every 3 minutes, using the actual UTC `observed_at`. Align the read schedule so it normally sees fresh observations. Both HTTP 5xx and login failure counts cover the 300 seconds ending at `observed_at`. Late or skipped runs, delayed producer writes, and repeated samples can leave uncovered time when observed samples for a counter are more than 300 seconds apart. Report known coverage gaps separately from threshold alerts. A later healthy result covers only its own window. Evaluate each window separately and never sum overlapping counts, which can include the same events.
 

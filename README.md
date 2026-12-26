@@ -20,7 +20,7 @@ Use Python 3.10 or later. Give Vesper the approved service label, the local tele
 
 ```sh
 # Iona
-python -I -B imported/server_health.py snapshot service-health.json --service example-api
+python -I -B imported/server_health.py snapshot service-health.json --service=example-api
 python -I -B imported/server_health.py endpoint http://127.0.0.1:8080/health
 
 # Tamsin
@@ -30,7 +30,7 @@ python -I -B imported/source_review.py nginx.conf
 **From the repository root**, use the same inputs and run the helpers directly.
 
 ```sh
-python -I -B agents/artifact-assurance/files/server_health.py snapshot service-health.json --service example-api
+python -I -B agents/artifact-assurance/files/server_health.py snapshot service-health.json --service=example-api
 python -I -B agents/artifact-assurance/files/server_health.py endpoint http://127.0.0.1:8080/health
 python -I -B agents/appsec/files/source_review.py nginx.conf
 ```

@@ -41,6 +41,12 @@ def invoke(*args):
     return code, output.getvalue()
 
 
+def snapshot_routine():
+    manifest = json.loads((ROOT / "openbot-import.json").read_text(encoding="utf-8"))
+    iona = next(agent for agent in manifest["agents"] if agent["key"] == "artifact-assurance")
+    return next(item for item in iona["routines"] if item["name"] == "Monitor one local service snapshot")
+
+
 class SnapshotTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -52,11 +58,8 @@ class SnapshotTests(unittest.TestCase):
         return health.snapshot(self.path, now=NOW)
 
     def test_imported_routine_catches_http_burst_missed_at_legacy_interval(self):
-        manifest = json.loads((ROOT / "openbot-import.json").read_text(encoding="utf-8"))
-        iona = next(agent for agent in manifest["agents"] if agent["key"] == "artifact-assurance")
-        routine = next(item for item in iona["routines"] if item["name"] == "Monitor one local service snapshot")
+        routine = snapshot_routine()
         self.assertIs(routine["active"], False)
-        self.assertIn("snapshot PATH --service LABEL", routine["instruction"])
         schedule = routine["schedule"]
         self.assertEqual((schedule["kind"], schedule["unit"]), ("interval", "minutes"))
         interval = schedule["amount"] * 60
@@ -88,6 +91,28 @@ class SnapshotTests(unittest.TestCase):
         self.assertIn((interval, 5, 1, "alert", [metric]), replay(interval),
                       "The imported schedule missed the five-event HTTP burst")
         self.assertEqual(interval, 3 * 60)
+
+    def test_imported_routine_binds_option_like_service_labels(self):
+        instruction = snapshot_routine()["instruction"]
+        template = next(json.loads(line) for line in instruction.splitlines() if line.startswith('["python"'))
+        self.assertEqual(template[:4], ["python", "-I", "-B", "imported/server_health.py"])
+        self.path = self.path.with_name("service snapshot.json")
+        with patch.object(health.time, "time_ns", return_value=NOW_NS):
+            for label in ("web", "-worker", "--help", "--", "-night worker=blue"):
+                with self.subTest(label=label):
+                    args = [str(self.path) if arg == "PATH" else arg.replace("LABEL", label)
+                            for arg in template[4:]]
+                    sample = {**SAMPLE, "service": label, "service_state": "stopped"}
+                    self.path.write_text(json.dumps(sample), encoding="utf-8")
+                    code, output = invoke(*args)
+                    self.assertEqual(code, 1)
+                    self.assertEqual(json.loads(output)["alerts"], ["service_state"])
+
+                    sample["service"] = "other"
+                    self.path.write_text(json.dumps(sample), encoding="utf-8")
+                    code, output = invoke(*args)
+                    self.assertEqual(code, 2)
+                    self.assertEqual(json.loads(output), {"status": "unknown", "reason": "service_mismatch"})
 
     def test_pinned_recovery_requires_same_service_newer_time_and_rechecked_metric(self):
         open_alerts = set()

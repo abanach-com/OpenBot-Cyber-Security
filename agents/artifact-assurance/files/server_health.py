@@ -419,7 +419,7 @@ to standard output, 2 measurement or input failure.
     local.add_argument("path", metavar="PATH", help="local UTF-8 sample file")
     local.add_argument(
         "--service", metavar="LABEL",
-        help="require an exact sample label match and a local regular file without links",
+        help="require an exact label match and a local regular file without links (use --service=LABEL for leading hyphens)",
     )
 
     remote = commands.add_parser(
