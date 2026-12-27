@@ -441,16 +441,20 @@ to standard output, 2 measurement or input failure.
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     capture.add_argument("directory", metavar="DIRECTORY", type=Path, help="directory on the service volume")
-    capture.add_argument("--service", required=True, help="label for this sample's service")
+    capture.add_argument(
+        "--service", metavar="LABEL", required=True,
+        help="label for this sample's service (use --service=LABEL for leading hyphens)",
+    )
     capture.add_argument("--service-state", choices=SERVICE_STATES, help="observed service state")
     capture.add_argument("--http-5xx-count", type=int, help=f"observed HTTP 5xx count over {COUNTER_WINDOW} seconds")
     capture.add_argument("--login-failure-count", type=int, help=f"observed failed logins over {COUNTER_WINDOW} seconds")
 
     args = parser.parse_args(argv)
+    # Python 3.10 argparse returns an empty list for the explicit value in --service=--.
+    if getattr(args, "service", None) == []:
+        args.service = "--"
     if args.command == "snapshot":
-        # Older argparse returns an empty list when the explicit value is "--".
-        service = "--" if args.service == [] else args.service
-        result = snapshot(args.path, service=service)
+        result = snapshot(args.path, service=args.service)
     elif args.command == "endpoint":
         result = endpoint(args.url, timeout=args.timeout)
     else:

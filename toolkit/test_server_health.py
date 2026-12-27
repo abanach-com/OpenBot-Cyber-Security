@@ -415,6 +415,19 @@ class SnapshotTests(unittest.TestCase):
                 alerts = ["disk_free_percent"] if expected_code == 1 else []
                 self.assertEqual(json.loads(report).get("alerts", []), alerts)
 
+    def test_collect_and_snapshot_preserve_double_hyphen_service_label(self):
+        usage = SimpleNamespace(total=100, free=50)
+        with patch.object(health.shutil, "disk_usage", return_value=usage):
+            code, sample = invoke(
+                "collect", str(self.path.parent), "--service=--", "--service-state", "stopped",
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(sample)["service"], "--")
+        self.path.write_text(sample, encoding="utf-8")
+        code, report = invoke("snapshot", str(self.path), "--service=--")
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(report)["alerts"], ["service_state"])
+
     def test_collect_reports_measurement_errors(self):
         code, output = invoke("collect", str(self.path), "--service", "fixture")
         self.assertEqual(code, 2)
