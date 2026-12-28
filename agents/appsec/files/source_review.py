@@ -19,6 +19,7 @@ MAX_FINDINGS = 50
 
 REQUEST_METHODS = {"delete", "get", "head", "options", "patch", "post", "put", "request"}
 SESSION_METHODS = REQUEST_METHODS | {"send"}
+REQUESTS_SESSION_INSTANCE = object()
 SESSION_FACTORIES = {
     "requests.Session", "requests.session", "requests.sessions.Session", "requests.sessions.session",
 }
@@ -260,7 +261,10 @@ class ImportScope:
             return self.class_enclosing.copy()
         result = {}
         for name in self.import_names:
-            origins = frozenset(item for item in origins_for(bindings, name) if isinstance(item, str))
+            origins = frozenset(
+                item for item in origins_for(bindings, name)
+                if isinstance(item, str) or item is REQUESTS_SESSION_INSTANCE
+            )
             if origins:
                 result[name] = origins
         return result
@@ -451,6 +455,18 @@ class ImportScope:
                 if not exits_block(node.orelse):
                     merge_bindings(bindings, alternative)
                 continue
+            elif isinstance(node, ast.With):
+                for item in node.items:
+                    # Session.__enter__ returns the session. Resolve the factory
+                    # before the as-target can shadow its name.
+                    session = is_session_factory(item.context_expr, bindings)
+                    yield from self.walk([item], bindings)
+                    if session and isinstance(item.optional_vars, ast.Name):
+                        alias = item.optional_vars.id
+                        self.import_names.add(alias)
+                        self.bind(bindings, alias, REQUESTS_SESSION_INSTANCE)
+                yield from self.walk(node.body, bindings)
+                continue
             elif isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
                 yield from self.walk([node.generators[0].iter], bindings)
                 local = ImportScope(self.visible_imports(bindings))
@@ -482,13 +498,18 @@ def imported_targets(name, imports):
             if isinstance(origin, str)}
 
 
-def new_session_method(func, imports):
-    if not isinstance(func, ast.Attribute) or func.attr not in SESSION_METHODS:
-        return False
-    factory = func.value
+def is_session_factory(factory, imports):
     if not isinstance(factory, ast.Call) or factory.args or factory.keywords:
         return False
     return bool(SESSION_FACTORIES & imported_targets(dotted_name(factory.func) or "", imports))
+
+
+def is_session_method(func, imports):
+    if not isinstance(func, ast.Attribute) or func.attr not in SESSION_METHODS:
+        return False
+    if isinstance(func.value, ast.Name):
+        return REQUESTS_SESSION_INSTANCE in origins_for(imports, func.value.id)
+    return is_session_factory(func.value, imports)
 
 
 def python_findings(source):
@@ -497,7 +518,7 @@ def python_findings(source):
         if isinstance(node, ast.Call):
             name = dotted_name(node.func) or ""
             targets = imported_targets(name, imports)
-            if targets & TLS_CALLS or new_session_method(node.func, imports):
+            if targets & TLS_CALLS or is_session_method(node.func, imports):
                 line = disabled_tls_line(node)
                 if line is not None:
                     yield (
