@@ -317,6 +317,26 @@ class ImportScope:
         for entries in self.exception_entries:
             entries[name] = entries.get(name, frozenset()) | bindings[name]
 
+    def bind_session_target(self, target, bindings):
+        if isinstance(target, ast.Name):
+            self.import_names.add(target.id)
+            self.bind(bindings, target.id, REQUESTS_SESSION_INSTANCE)
+
+    def visit_assignment(self, node, bindings):
+        # Resolve the right-hand side before a target can replace the factory name.
+        session = is_session_factory(node.value, bindings)
+        if node.value is not None:
+            yield from self.walk([node.value], bindings)
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        for target in targets:
+            if node.value is None and isinstance(target, ast.Name):
+                continue  # A bare annotation leaves the current binding intact.
+            yield from self.walk([target], bindings)
+            if session:
+                self.bind_session_target(target, bindings)
+        if isinstance(node, ast.AnnAssign):
+            yield from self.walk([node.annotation], bindings)
+
     def visit_import(self, node, bindings):
         for entry in node.names:
             if isinstance(node, ast.Import):
@@ -461,10 +481,8 @@ class ImportScope:
                     # before the as-target can shadow its name.
                     session = is_session_factory(item.context_expr, bindings)
                     yield from self.walk([item], bindings)
-                    if session and isinstance(item.optional_vars, ast.Name):
-                        alias = item.optional_vars.id
-                        self.import_names.add(alias)
-                        self.bind(bindings, alias, REQUESTS_SESSION_INSTANCE)
+                    if session:
+                        self.bind_session_target(item.optional_vars, bindings)
                 yield from self.walk(node.body, bindings)
                 continue
             elif isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
@@ -478,15 +496,11 @@ class ImportScope:
                         captured = self.call_sites.setdefault(origin, {})
                         merge_bindings(captured, self.visible_imports(bindings))
 
-            if isinstance(node, ast.Assign):
-                children = [node.value, *node.targets]
-            elif isinstance(node, (ast.NamedExpr, ast.AugAssign)):
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
+                yield from self.visit_assignment(node, bindings)
+                continue
+            if isinstance(node, ast.AugAssign):
                 children = [node.value, node.target]
-            elif isinstance(node, ast.AnnAssign):
-                children = [] if node.value is None else [node.value]
-                if node.value is not None or not isinstance(node.target, ast.Name):
-                    children.append(node.target)
-                children.append(node.annotation)
             else:
                 children = list(ast.iter_child_nodes(node))
             pending.extend(reversed(children))

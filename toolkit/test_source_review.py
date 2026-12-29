@@ -126,6 +126,30 @@ with Client() as Client:
             ("PY-TLS-VERIFY-DISABLED", line) for line in (4, 5, 10, 19)
         ])
 
+    def test_tls_verification_on_assigned_requests_sessions(self):
+        source = """import requests
+from requests.sessions import Session as Client
+first = second = requests.Session()
+first.get(url, verify=False)
+second: object
+second.send(prepared, **{'verify': False})
+first = other_client
+first.get(url, verify=False)
+client: object = Client()
+client.head(url, verify=True)
+client.head(url, verify=False)
+if (Client := Client()):
+    Client.get(url, verify=False)
+client = other.Session()
+client.get(url, verify=False)
+second.close(verify=False)
+"""
+        report = source_review.review(self.sample("client.py", source))
+        self.assertTrue(report["complete"])
+        self.assertEqual([(item["rule"], item["line"]) for item in report["files"][0]["findings"]], [
+            ("PY-TLS-VERIFY-DISABLED", line) for line in (4, 6, 11, 13)
+        ])
+
     def test_tls_verification_in_unpacked_keyword_mappings(self):
         path = self.sample("client.py", """import requests as web
 from httpx import Client
