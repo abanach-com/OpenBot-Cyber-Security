@@ -21,7 +21,7 @@ Use Python 3.10+ and a stable local copy of one supplied file or directory. Run 
 python -I -B imported/source_review.py PATH
 ```
 
-The reviewer reads UTF-8 `.py`, `.nginx`, and nginx-style `.conf` files. It checks literal TLS verification bypasses in imported Requests, HTTPX, and `ssl` calls, disabled secure session or CSRF cookie flags in Django settings and Flask config, and `autoindex on` directives in nginx. Runtime values, includes, and effective settings across deployment layers remain outside the check. It uses no application dependencies and opens no network connections.
+The reviewer reads UTF-8 `.py`, `.nginx`, and nginx-style `.conf` files. It flags literal TLS verification bypasses in imported Requests, HTTPX, and `ssl` calls. For a recognized Requests session, it also flags an assignment of `False` to the session's `verify` attribute. Other rules check for disabled secure session or CSRF cookie flags in Django settings and Flask config, and `autoindex on` directives in nginx. Runtime values, includes, and effective settings across deployment layers remain outside the check. It uses no application dependencies and opens no network connections.
 
 Read `files[].status` in the JSON report. `candidate` includes a rule, file, line, and proposed remediation for each match. `clean` means the implemented rules found no match in the parsed file. `unchecked` names the reason a file or directory could not be covered. Review candidates even when the process exits `2` for incomplete coverage. A complete run exits `0` with no matches or `1` with candidates.
 

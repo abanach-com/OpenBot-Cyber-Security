@@ -518,15 +518,18 @@ def is_session_factory(factory, imports):
     return bool(SESSION_FACTORIES & imported_targets(dotted_name(factory.func) or "", imports))
 
 
+def is_session_name(node, imports):
+    return isinstance(node, ast.Name) and REQUESTS_SESSION_INSTANCE in origins_for(imports, node.id)
+
+
 def is_session_method(func, imports):
     if not isinstance(func, ast.Attribute) or func.attr not in SESSION_METHODS:
         return False
-    if isinstance(func.value, ast.Name):
-        return REQUESTS_SESSION_INSTANCE in origins_for(imports, func.value.id)
-    return is_session_factory(func.value, imports)
+    return is_session_name(func.value, imports) or is_session_factory(func.value, imports)
 
 
 def python_findings(source):
+    disabled_verify_targets = set()
     for node, imports in ImportScope({}).scan(ast.parse(source).body):
         settings = []
         if isinstance(node, ast.Call):
@@ -548,10 +551,22 @@ def python_findings(source):
                 (".config.update", ".config.from_mapping")
             ):
                 settings = config_call_settings(node)
-        elif isinstance(node, ast.Assign):
-            settings = [(cookie_setting(target), node.value) for target in node.targets]
-        elif isinstance(node, ast.AnnAssign):
-            settings = [(cookie_setting(node.target), node.value)]
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            settings = [(cookie_setting(target), node.value) for target in targets]
+            if literal_false(node.value):
+                # Resolve each receiver when its target is visited. An earlier
+                # target in a chained assignment can rebind the same name.
+                disabled_verify_targets.update(
+                    target for target in targets if isinstance(target, ast.Attribute) and target.attr == "verify"
+                )
+        elif node in disabled_verify_targets:
+            disabled_verify_targets.remove(node)
+            if is_session_name(node.value, imports):
+                yield (
+                    "PY-TLS-VERIFY-DISABLED", node.lineno,
+                    "Set the Requests session's verify attribute to True or a trusted CA bundle path.",
+                )
         elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.BitOr):
             if is_config_target(node.target):
                 settings = cookie_settings(update_entries(node.value)).items()
