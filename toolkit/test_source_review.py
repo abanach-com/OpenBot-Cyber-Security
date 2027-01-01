@@ -531,6 +531,28 @@ config.update([([], enabled), ("SESSION_COOKIE_SECURE", False)])
         self.assertIn("SESSION_COOKIE_SECURE", findings[0]["remediation"])
         self.assertIn("CSRF_COOKIE_SECURE", findings[1]["remediation"])
 
+    def test_starred_pairs_preserve_cookie_setting_order(self):
+        source = """app.config.update([
+    ("SESSION_COOKIE_HTTPONLY", False),
+    *defaults,
+    ("SESSION_COOKIE_SECURE", False),
+])
+config |= (*[*(("CSRF_COOKIE_SECURE", False),)],)
+config.update([("SESSION_COOKIE_SECURE", False), *overrides])
+config |= [("SESSION_COOKIE_SECURE", False), *[("SESSION_COOKIE_SECURE", True)]]
+config.update([*defaults, ("SESSION_COOKIE_SECURE", False)], SESSION_COOKIE_SECURE=True)
+config.update([*[("bad",)], ("SESSION_COOKIE_SECURE", False)])
+config |= [*42, ("CSRF_COOKIE_SECURE", False)]
+"""
+        report = source_review.review(self.sample("settings.py", source))
+        self.assertTrue(report["complete"])
+        findings = report["files"][0]["findings"]
+        self.assertEqual([(item["rule"], item["line"]) for item in findings], [
+            ("WEB-COOKIE-FLAG-DISABLED", 4), ("WEB-COOKIE-FLAG-DISABLED", 6),
+        ])
+        self.assertIn("SESSION_COOKIE_SECURE", findings[0]["remediation"])
+        self.assertIn("CSRF_COOKIE_SECURE", findings[1]["remediation"])
+
     def test_flask_mapping_overrides_and_unknown_values(self):
         path = self.sample("app.py", """config.update({'SESSION_COOKIE_SECURE': False}, SESSION_COOKIE_SECURE=True)
 config.update({'SESSION_COOKIE_SECURE': False, 'SESSION_COOKIE_SECURE': True})

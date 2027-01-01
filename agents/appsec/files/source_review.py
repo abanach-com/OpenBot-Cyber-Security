@@ -72,6 +72,7 @@ def cookie_setting(node):
 
 
 UNKNOWN_KEY = object()
+RUNTIME_LOOKUPS = (ast.Name, ast.Attribute, ast.Subscript, ast.Call)
 TRY_NODES = (ast.Try, getattr(ast, "TryStar", ast.Try))
 
 
@@ -89,19 +90,32 @@ def dict_entries(mapping):
             yield key.value, value
 
 
+def expanded_sequence_items(items):
+    """Yield items in order, unpacking starred list and tuple literals."""
+    for item in items:
+        if isinstance(item, ast.Starred) and isinstance(item.value, (ast.List, ast.Tuple)):
+            yield from expanded_sequence_items(item.value.elts)
+        else:
+            yield item
+
+
 def update_entries(argument):
     """A dictionary update also accepts a sequence of key/value pairs."""
     if not isinstance(argument, (ast.List, ast.Tuple)):
         yield from dict_entries(argument)
         return
-    for pair in argument.elts:
+    for pair in expanded_sequence_items(argument.elts):
+        if isinstance(pair, ast.Starred) and isinstance(pair.value, RUNTIME_LOOKUPS):
+            # Earlier values are uncertain, but later explicit pairs still apply.
+            yield UNKNOWN_KEY, None
+            continue
         if isinstance(pair, (ast.List, ast.Tuple)) and len(pair.elts) == 2:
             key, value = pair.elts
             if not isinstance(value, ast.Starred):
                 if isinstance(key, ast.Constant):
                     yield key.value, value
                     continue
-                if isinstance(key, (ast.Name, ast.Attribute, ast.Subscript, ast.Call)):
+                if isinstance(key, RUNTIME_LOOKUPS):
                     # A dynamic key can overwrite earlier flags. Later pairs still apply.
                     yield UNKNOWN_KEY, None
                     continue
@@ -120,17 +134,9 @@ def cookie_settings(entries):
     return settings
 
 
-def known_positional_arguments(arguments):
-    for argument in arguments:
-        if not isinstance(argument, ast.Starred):
-            yield argument
-        elif isinstance(argument.value, (ast.List, ast.Tuple)):
-            yield from known_positional_arguments(argument.value.elts)
-
-
 def config_call_settings(call):
     # Unresolved star arguments may be empty. Reject only definite collisions.
-    positional = list(known_positional_arguments(call.args))
+    positional = [arg for arg in expanded_sequence_items(call.args) if not isinstance(arg, ast.Starred)]
     if len(positional) > 1:
         return ()
     keywords = {}
